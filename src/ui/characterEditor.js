@@ -38,7 +38,31 @@ export function openCharacterEditor(original, { settings, onSave, onDelete, isCu
     EMOTIONS.map((e) => h('button', { class: 'btn small', onclick: () => { live.emo = e.id; live.p.setEmotion(e.id); } }, e.label)),
     h('button', { class: 'btn small', onclick: () => { live.mode = live.mode === 'face' ? 'full' : 'face'; } }, '🔍 وجه/جسم'));
 
-  const form = h('div', {},
+  const voiceFields = [
+    h('div', { class: 'section-title' }, 'الصوت'),
+    h('div', { class: 'grid2' }, range('طبقة الصوت (المتصفح)', 'voice.pitch', 0.5, 2, 0.01), range('سرعة الكلام', 'voice.rate', 0.6, 1.5, 0.01)),
+    field('صوت ElevenLabs الاحترافي', h('div', {}, settings.elevenKey ? voiceSel : h('div', { class: 'help' }, 'أضف مفتاح ElevenLabs من الإعدادات لتظهر قائمة الأصوات.'), voiceInput)),
+  ];
+  const isModel = def.kind === 'model';
+  const m = def.model || {};
+  const modelForm = () => h('div', {},
+    h('div', { class: 'grid2' },
+      field('الاسم', h('input', { value: def.name, oninput: (e) => (def.name = e.target.value) })),
+      sel('الجنس (لاختيار الصوت)', [{ id: 'm', label: 'ذكر' }, { id: 'f', label: 'أنثى' }], 'gender'),
+    ),
+    field('نبذة عن الشخصية', h('input', { value: def.bio || '', oninput: (e) => (def.bio = e.target.value) })),
+    range('الطول (متر)', 'modelHeight', 0.9, 2.1, 0.01),
+    h('div', { class: 'section-title' }, 'النموذج الاحترافي'),
+    h('div', { class: 'help model-info' },
+      h('div', {}, `الصيغة: ${(m.format || '').toUpperCase()}${m.file ? ' · الملف: ' + m.file : ''}`),
+      m.title ? h('div', {}, 'اسم النموذج: ' + m.title) : null,
+      m.authors ? h('div', {}, 'المؤلف: ' + m.authors) : null,
+      m.license ? h('div', {}, 'الترخيص: ' + m.license) : null,
+      m.expressions?.length ? h('div', {}, 'تعابير الوجه المتوفرة: ' + m.expressions.join('، ')) : h('div', {}, 'لا توجد تعابير وجه (Blend Shapes): سيتحرك الجسم والرأس فقط.'),
+      h('div', {}, 'تأكد من أن ترخيص النموذج يسمح باستخدامه في عملك قبل النشر.')),
+    ...voiceFields,
+  );
+  const form = isModel ? modelForm() : h('div', {},
     h('div', { class: 'grid2' },
       field('الاسم', h('input', { value: def.name, oninput: (e) => (def.name = e.target.value) })),
       sel('العمر', AGES, 'age'),
@@ -59,21 +83,21 @@ export function openCharacterEditor(original, { settings, onSave, onDelete, isCu
     sel('نوع اللباس', OUTFITS, 'outfit'),
     h('div', { class: 'grid2' }, color('اللون الرئيسي', 'colors.primary'), color('اللون الثانوي', 'colors.secondary')),
     color('لون التفاصيل', 'colors.accent'),
-    h('div', { class: 'section-title' }, 'الصوت'),
-    h('div', { class: 'grid2' }, range('طبقة الصوت (المتصفح)', 'voice.pitch', 0.5, 2, 0.01), range('سرعة الكلام', 'voice.rate', 0.6, 1.5, 0.01)),
-    field('صوت ElevenLabs الاحترافي', h('div', {}, settings.elevenKey ? voiceSel : h('div', { class: 'help' }, 'أضف مفتاح ElevenLabs من الإعدادات لتظهر قائمة الأصوات.'), voiceInput)),
+    ...voiceFields,
   );
+  if (isModel) def.modelHeight ??= 1.7;
   def.glassesSel = def.glasses ? 'yes' : 'no';
   const save = (asNew) => {
     const out = structuredClone(def);
-    out.glasses = out.glassesSel === 'yes'; delete out.glassesSel;
+    if (!isModel) out.glasses = out.glassesSel === 'yes';
+    delete out.glassesSel;
     if (asNew) { out.id = 'c_' + uid(); out.name = out.name + ' (نسخة)'; }
     onSave(out);
     close();
     toast(`تم حفظ الشخصية «${out.name}»`);
   };
   const body = h('div', {},
-    h('h2', {}, 'محرر الشخصية: ' + def.name),
+    h('h2', {}, (isModel ? 'شخصية احترافية مستوردة: ' : 'محرر الشخصية: ') + def.name),
     h('div', { class: 'editor' }, h('div', {}, preview, emoBar), form),
     h('div', { class: 'actions' },
       h('button', { class: 'btn primary', onclick: () => save(false) }, '💾 حفظ'),

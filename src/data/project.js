@@ -1,7 +1,8 @@
 // نموذج المشروع: مشاهد، طاقم كل مشهد، وأسطر الحوار. مع محلّل سيناريو نصي.
 import { EMOTIONS, ACTIONS, SHOTS } from './constants.js';
 import { loadJSON, saveJSON } from './storage.js';
-import { PRESET_CHARACTERS } from './characters.js';
+import { PRESET_CHARACTERS, MODEL_PRESETS } from './characters.js';
+export const BUILTIN_CHARACTERS = [...PRESET_CHARACTERS, ...MODEL_PRESETS];
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -39,7 +40,7 @@ export function saveCustomCharacters(list) { saveJSON('hakaya.characters', list)
 export function allCharacters() {
   const custom = loadCustomCharacters();
   const ids = new Set(custom.map((c) => c.id));
-  return [...PRESET_CHARACTERS.filter((c) => !ids.has(c.id)), ...custom];
+  return [...BUILTIN_CHARACTERS.filter((c) => !ids.has(c.id)), ...custom];
 }
 
 // ---------- محلّل السيناريو ----------

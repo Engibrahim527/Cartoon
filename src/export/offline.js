@@ -64,7 +64,7 @@ export async function encodeMovie({ W, H, fps, totalFrames, renderFrame, audio, 
   for (let i = 0; i < totalFrames; i++) {
     if (err) throw err;
     if (isCancelled()) break;
-    const canvas = renderFrame(i);
+    const canvas = await renderFrame(i);
     const frame = new VideoFrame(canvas, { timestamp: Math.round((i / fps) * 1e6), duration: Math.round(1e6 / fps) });
     venc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
     frame.close();

@@ -1,7 +1,6 @@
 // المخرج: يضع الممثلين في المشهد، يبني الخط الزمني للحوار، يختار اللقطات ويحرك الكاميرا.
 import * as THREE from 'three';
-import { buildCharacter } from './character.js';
-import { Performer } from './animator.js';
+import { createActor, createActorFallback } from './actors.js';
 import { envAt } from '../audio/voice.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -22,21 +21,27 @@ export class Director {
   }
 
   // ---------- تجهيز المشهد ----------
-  loadScene(scene, characters) {
+  async loadScene(scene, characters) {
+    const token = (this._loadToken = (this._loadToken || 0) + 1);
+    const cast = scene.cast.filter((id) => characters.find((c) => c.id === id));
+    const built = await Promise.all(cast.map(async (id) => {
+      const def = characters.find((c) => c.id === id);
+      try { return await createActor(def); }
+      catch (err) { console.error(err); this.onLoadError?.(def, err); return createActorFallback(def); }
+    }));
+    if (token !== this._loadToken) { built.forEach((p) => p.dispose?.()); return false; }
     this.scene = scene;
     this.stage.loadSet(scene.set);
-    for (const p of this.performers.values()) this.stage.actors.remove(p.root);
+    for (const p of this.performers.values()) { this.stage.actors.remove(p.root); p.dispose?.(); }
     this.performers.clear();
-    const cast = scene.cast.filter((id) => characters.find((c) => c.id === id));
     const n = cast.length;
     const spacing = n > 4 ? 0.95 : 1.15;
     cast.forEach((id, i) => {
-      const def = characters.find((c) => c.id === id);
-      const root = buildCharacter(def);
+      const p = built[i];
+      const root = p.root;
       const x = (i - (n - 1) / 2) * spacing;
       const z = -Math.abs(x) * 0.35 + 0.3;
       root.position.set(x, 0, z);
-      const p = new Performer(root);
       p.home = root.position.clone();
       // يقفون على قوس يواجه نقطة أمامهم
       p.homeYaw = Math.atan2(-x * 0.9, 2.2);
@@ -45,6 +50,7 @@ export class Director {
       this.performers.set(id, p);
     });
     this.resetPose();
+    return true;
   }
 
   resetPose() {

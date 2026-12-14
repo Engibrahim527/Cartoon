@@ -33,8 +33,8 @@ function armPose(action, isMain, t, k) {
     case 'point': return isMain ? { ux: -1.45, uz: 0.15, uy: 0, lx: -0.05, lz: 0 } : REST;
     case 'shrug': return { ux: -0.25, uz: 0.45, uy: -0.4, lx: -1.35, lz: 0.6 };
     case 'think': return isMain ? { ux: -0.35, uz: -0.35, uy: 0.2, lx: -2.35, lz: 0 } : { ux: -0.35, uz: -0.3, uy: 0, lx: -1.5, lz: 0 };
-    case 'cross': return { ux: -0.45, uz: -0.2, uy: 0, lx: -2.0, lz: 0.6 };
-    case 'hips': return { ux: 0.15, uz: 0.65, uy: 0.6, lx: -1.5, lz: -0.3 };
+    case 'cross': return { ux: -0.55, uz: 0.22, uy: 0, lx: -1.75, lz: -1.15 };
+    case 'hips': return { ux: 0.25, uz: 0.75, uy: 0, lx: -0.35, lz: -1.75 };
     case 'clap': { const c = Math.max(0, Math.sin(t * 14)); return { ux: -1.0, uz: -0.18 + c * 0.32, uy: 0, lx: -0.8, lz: 0 }; }
     case 'facepalm': return isMain ? { ux: -0.75, uz: -0.42, uy: 0, lx: -2.3, lz: 0 } : REST;
     case 'cheer': return { ux: -0.3, uz: 2.6 + Math.sin(t * 7) * 0.12, uy: 0, lx: -0.3, lz: 0 };
@@ -44,6 +44,8 @@ function armPose(action, isMain, t, k) {
     default: return REST;
   }
 }
+
+export { EMO, ease, lerp, damp };
 
 export class Performer {
   constructor(root) {
@@ -135,59 +137,50 @@ export class Performer {
     const gk = act ? k : speaking ? 0.45 : 0;
 
     // ---- الجذع والتنفّس ----
-    const breath = Math.sin(t * 1.6 * e.energy + s) * 0.5 + 0.5;
-    const sway = Math.sin(t * 0.5 + s) * 0.015;
-    r.hips.position.x = sway * 0.5;
-    r.spine.rotation.z = sway;
+    const P = { act, k, lt, walking, walkPhase, emotion: this.emotion, e };
+    P.breath = Math.sin(t * 1.6 * e.energy + s) * 0.5 + 0.5;
+    P.sway = Math.sin(t * 0.5 + s) * 0.015;
     let lean = e.lean;
     if (act === 'bow') lean += 0.55 * k;
     if (act === 'facepalm') lean += 0.15 * k;
-    r.spine.rotation.x = damp(r.spine.rotation.x, lean * 0.6, 6, dt);
-    r.chest.rotation.x = lean * 0.4 + breath * 0.02;
-    r.chest.scale.setScalar(1 + breath * 0.012);
+    this.spineX = damp(this.spineX || 0, lean * 0.6, 6, dt);
+    P.lean = lean; P.spineX = this.spineX; P.chestX = lean * 0.4 + P.breath * 0.02;
     let bodyY = 0;
     if (act === 'jump') { const p = Math.min(1, lt / this.action.dur); bodyY = Math.max(0, Math.sin(p * Math.PI * 2)) * 0.35; }
     if (e.energy > 1.5 && this.emotion === 'laugh') bodyY += Math.abs(Math.sin(t * 12)) * 0.01;
     if (walking) bodyY += Math.abs(Math.sin(walkPhase)) * 0.03 * walking;
-    r.body.position.y = bodyY;
-    let turn = 0;
-    if (act === 'turn') turn = Math.PI * k;
-    r.body.rotation.y = turn;
+    P.bodyY = bodyY;
+    P.turn = act === 'turn' ? Math.PI * k : 0;
 
     // ---- الساقان ----
-    r.legs.forEach((l, i) => {
+    P.legs = [0, 1].map((i) => {
       const side = i === 0 ? 1 : -1;
       const sw = Math.sin(walkPhase + (i ? Math.PI : 0));
-      l.upper.rotation.x = sw * 0.55 * walking - lean * 0.25;
-      l.lower.rotation.x = Math.max(0, -Math.cos(walkPhase + (i ? Math.PI : 0))) * 0.9 * walking + lean * 0.2;
-      l.upper.rotation.z = side * 0.02;
-      if (act === 'jump') { const kk = bodyY > 0.02 ? 0.5 : 0; l.upper.rotation.x -= kk; l.lower.rotation.x += kk * 1.6; }
+      const L = { ux: sw * 0.55 * walking - lean * 0.25, lx: Math.max(0, -Math.cos(walkPhase + (i ? Math.PI : 0))) * 0.9 * walking + lean * 0.2, uz: side * 0.02 };
+      if (act === 'jump') { const kk = bodyY > 0.02 ? 0.5 : 0; L.ux -= kk; L.lx += kk * 1.6; }
+      return L;
     });
 
     // ---- الذراعان ----
-    r.arms.forEach((a, i) => {
+    P.arms = [0, 1].map((i) => {
       const isMain = i === 0;
-      const side = a.side;
       const g = gestureId ? armPose(gestureId, isMain, t + (gestureId === 'talk' ? s : 0), gk) : REST;
       const kk = gestureId ? gk : 0;
       const tgt = {
         ux: lerp(REST.ux, g.ux, kk), uz: lerp(REST.uz, g.uz, kk), uy: lerp(0, g.uy, kk), lx: lerp(REST.lx, g.lx, kk), lz: lerp(0, g.lz, kk),
       };
       if (walking) { tgt.ux += Math.sin(walkPhase + (i ? 0 : Math.PI)) * 0.45 * walking; tgt.lx -= 0.3 * walking; }
-      tgt.uz += breath * 0.02;
+      tgt.uz += P.breath * 0.02;
       const st = this.armState[i];
       const spd = gestureId === 'talk' || gestureId === 'clap' || gestureId === 'wave' ? 18 : 9;
       for (const key in tgt) st[key] = damp(st[key], tgt[key], spd, dt);
-      a.upper.rotation.set(st.ux, st.uy * side, st.uz * side);
-      a.lower.rotation.set(st.lx, 0, st.lz * side);
-      const shoulder = a.upper.parent;
-      shoulder.position.y = 0.17 + (act === 'shrug' ? 0.05 * k : 0) + (this.emotion === 'scared' ? 0.025 : 0);
+      return { ...st, side: i === 0 ? -1 : 1, shrug: (act === 'shrug' ? k : 0) + (this.emotion === 'scared' ? 0.5 : 0) };
     });
 
     // ---- الرأس والنظر ----
     let hx = e.headX, hy = 0, hz = e.headZ;
-    if (this.lookTarget) {
-      const local = r.neck.worldToLocal(this.lookTarget.clone());
+    if (this.lookTarget && r.neck) {
+      const local = r.neck.parent.worldToLocal(this.lookTarget.clone()).sub(r.neck.position);
       hy = THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -1.0, 1.0);
       hx += THREE.MathUtils.clamp(-Math.atan2(local.y - 0.15, Math.hypot(local.x, local.z)) * 0.6, -0.4, 0.4);
     }
@@ -204,17 +197,16 @@ export class Performer {
     this.head.x = damp(this.head.x, hx, 8, dt);
     this.head.y = damp(this.head.y, hy, 7, dt);
     this.head.z = damp(this.head.z, hz, 6, dt);
-    r.neck.rotation.set(this.head.x * 0.4, this.head.y * 0.35, this.head.z * 0.4);
-    r.head.rotation.set(this.head.x * 0.6, this.head.y * 0.65, this.head.z * 0.6);
+    P.head = this.head;
 
     // العينان: حركات سريعة صغيرة (saccades)
     if (t > this.saccade.next) {
       this.saccade.x = (Math.random() - 0.5) * 0.18; this.saccade.y = (Math.random() - 0.5) * 0.1;
       this.saccade.next = t + 0.6 + Math.random() * 2.2;
     }
-    const eyeY = THREE.MathUtils.clamp((hy - this.head.y) * 1.5 + this.saccade.x, -0.45, 0.45);
-    const eyeX = THREE.MathUtils.clamp(this.saccade.y + (this.emotion === 'sad' || this.emotion === 'shy' ? 0.2 : 0), -0.3, 0.35);
-    r.eyes.forEach((p) => { p.rotation.y = damp(p.rotation.y, eyeY, 25, dt); p.rotation.x = damp(p.rotation.x, eyeX, 25, dt); });
+    this.eyeY = damp(this.eyeY || 0, THREE.MathUtils.clamp((hy - this.head.y) * 1.5 + this.saccade.x, -0.45, 0.45), 25, dt);
+    this.eyeX = damp(this.eyeX || 0, THREE.MathUtils.clamp(this.saccade.y + (this.emotion === 'sad' || this.emotion === 'shy' ? 0.2 : 0), -0.3, 0.35), 25, dt);
+    P.eyeX = this.eyeX; P.eyeY = this.eyeY; P.lookTarget = this.lookTarget;
 
     // الرمش
     if (t > this.nextBlink) { this.blinkStart = t; this.nextBlink = t + 1.8 + Math.random() * 3.5; }
@@ -222,15 +214,7 @@ export class Performer {
     this.blink = bt < 1 ? Math.sin(bt * Math.PI) : 0;
     let open = THREE.MathUtils.clamp(e.lid * (1 - this.blink), 0, 1.3);
     if (this.emotion === 'laugh') open = Math.min(open, 0.35 + 0.1 * Math.sin(t * 6));
-    r.lids.forEach((lid) => { lid.rotation.x = lerp(0.62, -1.25, Math.min(open, 1)) - Math.max(0, open - 1) * 0.6; });
-
-    // الحاجبان
-    r.brows.forEach((b, i) => {
-      const side = i === 0 ? -1 : 1;
-      const asym = (e.browAsym || 0) * (i === 0 ? 1 : -0.4);
-      b.rotation.z = -side * e.brow * 0.45;
-      b.position.y = r.hs * 1.08 + r.eyeR * 1.35 + (e.browUp + asym * 0.5) * r.eyeR * 0.6 + (vis ? vis.open * r.eyeR * 0.15 : 0);
-    });
+    P.lidOpen = open; P.blink = this.blink; P.vis = vis;
 
     // ---- الفم ----
     let mo = { open: e.jaw, wide: e.smile * 0.4, round: 0 };
@@ -239,6 +223,38 @@ export class Performer {
     this.mouth.open = damp(this.mouth.open, mo.open, 22, dt);
     this.mouth.wide = damp(this.mouth.wide, mo.wide, 18, dt);
     this.mouth.round = damp(this.mouth.round, mo.round, 18, dt);
+    P.mouth = this.mouth;
+    this.applyPose(P, t, dt);
+  }
+
+  // تطبيق الوضعية على هيكل الشخصية المبنية بالكود
+  applyPose(P) {
+    const r = this.rig, e = P.e;
+    r.hips.position.x = P.sway * 0.5;
+    r.spine.rotation.z = P.sway;
+    r.spine.rotation.x = P.spineX;
+    r.chest.rotation.x = P.chestX;
+    r.chest.scale.setScalar(1 + P.breath * 0.012);
+    r.body.position.y = P.bodyY;
+    r.body.rotation.y = P.turn;
+    r.legs.forEach((l, i) => { l.upper.rotation.x = P.legs[i].ux; l.lower.rotation.x = P.legs[i].lx; l.upper.rotation.z = P.legs[i].uz; });
+    r.arms.forEach((a, i) => {
+      const st = P.arms[i], side = a.side;
+      a.upper.rotation.set(st.ux, st.uy * side, st.uz * side);
+      a.lower.rotation.set(st.lx, 0, st.lz * side);
+      a.upper.parent.position.y = 0.17 + st.shrug * 0.05;
+    });
+    r.neck.rotation.set(P.head.x * 0.4, P.head.y * 0.35, P.head.z * 0.4);
+    r.head.rotation.set(P.head.x * 0.6, P.head.y * 0.65, P.head.z * 0.6);
+    r.eyes.forEach((p) => { p.rotation.y = P.eyeY; p.rotation.x = P.eyeX; });
+    const open = P.lidOpen;
+    r.lids.forEach((lid) => { lid.rotation.x = lerp(0.62, -1.25, Math.min(open, 1)) - Math.max(0, open - 1) * 0.6; });
+    r.brows.forEach((b, i) => {
+      const side = i === 0 ? -1 : 1;
+      const asym = (e.browAsym || 0) * (i === 0 ? 1 : -0.4);
+      b.rotation.z = -side * e.brow * 0.45;
+      b.position.y = r.hs * 1.08 + r.eyeR * 1.35 + (e.browUp + asym * 0.5) * r.eyeR * 0.6 + (P.vis ? P.vis.open * r.eyeR * 0.15 : 0);
+    });
     this.applyMouth(e.smile);
   }
 

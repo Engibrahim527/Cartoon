@@ -11,12 +11,13 @@ import { EMOTIONS, ACTIONS, SHOTS, SETS, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
 import {
   loadProject, saveProject, sampleProject, newScene, newLine, uid,
-  loadCustomCharacters, saveCustomCharacters, allCharacters, parseScreenplay, screenplayText,
+  loadCustomCharacters, saveCustomCharacters, allCharacters, parseScreenplay, screenplayText, BUILTIN_CHARACTERS,
 } from './data/project.js';
 import { loadJSON, saveJSON, idbSet } from './data/storage.js';
 import { prepareLine, playBuffer, stopAllAudio, speakBrowser, audioCtx, hasBrowserArabic } from './audio/voice.js';
 import { h, $, select, openModal, toast, confirmDialog } from './ui/dom.js';
-import { portrait } from './ui/portraits.js';
+import { portraitAsync } from './ui/portraits.js';
+import { importModelFile } from './ui/modelImport.js';
 import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
@@ -50,19 +51,26 @@ const persist = () => { saveProject(project); };
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 // ---------------- تحميل المشهد والخط الزمني ----------------
+let loadPromise = Promise.resolve();
 function ensureSceneLoaded(force = false) {
   const sc = scene();
   const key = JSON.stringify([sc.id, sc.set, sc.cast, sc.cast.map((id) => charById(id))]);
   if (force || key !== loadedKey) {
-    director.loadScene(sc, characters);
     loadedKey = key;
     timelineDirty = true;
-    if (!director.manualCamera) director.forceCut = true;
+    const hasModels = sc.cast.some((id) => charById(id)?.kind === 'model');
+    if (hasModels) busy('جارٍ تحميل الشخصيات…');
+    loadPromise = director.loadScene(sc, characters).then((ok) => {
+      if (ok) { timelineDirty = true; if (!director.manualCamera) director.forceCut = true; }
+      if (hasModels) busy(false);
+    }).catch((e) => { console.error(e); busy(false); toast('⚠ تعذّر تحميل المشهد: ' + e.message, 6000); });
   }
+  return loadPromise;
 }
+director.onLoadError = (def, err) => toast(`⚠ تعذّر تحميل «${def.name}»: ${err.message}`, 7000);
 
 async function prepareTimeline({ generate = false } = {}) {
-  ensureSceneLoaded();
+  await ensureSceneLoaded();
   const sc = scene();
   const media = [];
   for (const line of sc.lines) {
@@ -122,8 +130,8 @@ async function startSequenceScene() {
   const sq = sequence;
   sceneIdx = sq.indices[sq.pos];
   renderAll();
-  ensureSceneLoaded(true);
   busy(`جارٍ تجهيز «${scene().name}»…`);
+  await ensureSceneLoaded(true);
   await prepareTimeline();
   busy(false);
   if (sequence !== sq) return;
@@ -218,7 +226,7 @@ function renderScenes() {
     h('div', { class: 'section-title' }, 'طاقم المشهد'),
     h('div', { class: 'cast' }, sc.cast.map((id, i) => {
       const c = charById(id); if (!c) return null;
-      return h('span', { class: 'cast-chip' }, h('img', { src: portrait(c), alt: '' }), c.name,
+      return h('span', { class: 'cast-chip' }, avatarImg(c), c.name,
         h('button', { title: 'تحريك يميناً', onclick: () => moveCast(i, -1) }, '→'),
         h('button', { title: 'تحريك يساراً', onclick: () => moveCast(i, 1) }, '←'),
         h('button', { title: 'إزالة', onclick: () => { sc.cast.splice(i, 1); persist(); ensureSceneLoaded(); renderAll(); } }, '✕'));
@@ -262,7 +270,11 @@ function renderLibrary() {
   $('#charCount').textContent = characters.length;
   const search = h('input', { class: 'search', placeholder: '🔍 ابحث عن شخصية…', value: libFilter, oninput: (e) => { libFilter = e.target.value; fillGrid(); } });
   const grid = h('div', { class: 'lib-grid' });
-  root.append(search, h('button', { class: 'btn wide', style: 'margin:0 0 10px', onclick: createCharacter }, '＋ شخصية جديدة'), grid);
+  root.append(search,
+    h('div', { class: 'row-gap', style: 'margin:0 0 10px' },
+      h('button', { class: 'btn', style: 'flex:1', onclick: createCharacter }, '＋ شخصية جديدة'),
+      h('button', { class: 'btn', style: 'flex:1', title: 'استيراد شخصية احترافية: VRM (من VRoid Studio وغيره) أو GLB بهيكل عظمي (Mixamo، Ready Player Me، Blender)', onclick: importCharacter }, '⬆ استيراد VRM / GLB')),
+    grid);
   const fillGrid = () => {
     grid.innerHTML = '';
     const sc = scene();
@@ -273,12 +285,13 @@ function renderLibrary() {
       const inScene = sc.cast.includes(c.id);
       grid.append(h('div', { class: 'char-card' },
         img, inScene ? h('span', { class: 'in-scene' }, 'في المشهد') : null,
+        c.kind === 'model' ? h('span', { class: 'pro-badge' }, (c.model?.format || 'model').toUpperCase()) : null,
         h('div', { class: 'nm' }, c.name), h('div', { class: 'bio' }, c.bio || ''),
         h('div', { class: 'acts' },
           h('button', { class: 'btn small', onclick: () => toggleCast(c.id) }, inScene ? '− إخراج' : '＋ للمشهد'),
           h('button', { class: 'btn small', onclick: () => editCharacter(c) }, '✎ تعديل'))));
       // رسم الصور تدريجياً حتى لا تتجمد الواجهة
-      setTimeout(() => { img.src = portrait(c); }, 30 * i++);
+      setTimeout(() => { portraitAsync(c).then((u) => (img.src = u)).catch(() => {}); }, 30 * i++);
     }
   };
   fillGrid();
@@ -292,7 +305,7 @@ function toggleCast(id) {
 }
 function editCharacter(c) {
   const custom = loadCustomCharacters();
-  const isPreset = PRESET_CHARACTERS.some((p) => p.id === c.id);
+  const isPreset = BUILTIN_CHARACTERS.some((p) => p.id === c.id);
   const isCustom = custom.some((x) => x.id === c.id) ? (isPreset ? 'override' : 'custom') : false;
   openCharacterEditor(c, {
     settings, isCustom,
@@ -302,12 +315,27 @@ function editCharacter(c) {
       characters = allCharacters(); mediaCache.clear(); ensureSceneLoaded(true); renderAll();
     },
     onDelete: (id) => {
+      const gone = loadCustomCharacters().find((x) => x.id === id);
+      if (gone?.model?.key && !BUILTIN_CHARACTERS.some((b) => b.id === id)) idbSet(gone.model.key, null);
       saveCustomCharacters(loadCustomCharacters().filter((x) => x.id !== id));
       characters = allCharacters();
       if (!charById(id)) project.scenes.forEach((s) => (s.cast = s.cast.filter((x) => x !== id)));
       persist(); ensureSceneLoaded(true); renderAll();
     },
   });
+}
+function avatarImg(c, cls) {
+  const img = h('img', { alt: '', class: cls });
+  portraitAsync(c).then((u) => (img.src = u)).catch(() => {});
+  return img;
+}
+async function importCharacter() {
+  const def = await importModelFile({ busy, toast });
+  if (!def) return;
+  const list = loadCustomCharacters(); list.push(def); saveCustomCharacters(list);
+  characters = allCharacters();
+  libFilter = ''; renderAll();
+  editCharacter(charById(def.id));
 }
 function createCharacter() {
   editCharacter({ ...structuredClone(PRESET_CHARACTERS[Math.floor(Math.random() * PRESET_CHARACTERS.length)]), id: 'c_' + uid(), name: 'شخصية جديدة', bio: '' });
@@ -333,7 +361,7 @@ function renderLines() {
       line.audioKey = key; persist(); timelineDirty = true; renderLines(); toast('تم إرفاق التسجيل الصوتي بالسطر');
     } });
     root.append(h('div', { class: 'line', 'data-id': line.id },
-      h('div', {}, c ? h('img', { class: 'av', src: portrait(c), alt: '' }) : h('div', { class: 'av' }), h('div', { class: 'num' }, i + 1)),
+      h('div', {}, c ? avatarImg(c, 'av') : h('div', { class: 'av' }), h('div', { class: 'num' }, i + 1)),
       h('div', {},
         h('div', { class: 'controls' },
           select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
@@ -521,7 +549,7 @@ async function exportOffline(scope, res) {
     let total = 0;
     const clips = [];
     for (const idx of indices) {
-      sceneIdx = idx; ensureSceneLoaded(true); await prepareTimeline();
+      sceneIdx = idx; await ensureSceneLoaded(true); await prepareTimeline();
       plan.push({ idx, offset: total, duration: director.duration, frames: Math.ceil(director.duration * fps) });
       for (const e of director.timeline) if (e.media.buffer) clips.push({ at: total + e.start, buffer: e.media.buffer });
       total += director.duration;
@@ -533,11 +561,11 @@ async function exportOffline(scope, res) {
     recorder = comp;
     const totalFrames = plan.reduce((a, p) => a + p.frames, 0);
     let cur = -1, base = 0;
-    const renderFrame = (i) => {
+    const renderFrame = async (i) => {
       let k = 0; while (k < plan.length - 1 && i >= plan[k].frames + plan.slice(0, k).reduce((a, p) => a + p.frames, 0)) k++;
       if (k !== cur) {
         cur = k; base = plan.slice(0, k).reduce((a, p) => a + p.frames, 0);
-        sceneIdx = plan[k].idx; ensureSceneLoaded(true);
+        sceneIdx = plan[k].idx; await ensureSceneLoaded(true);
         // الوسائط مخزّنة مسبقاً، فالبناء فوري
         director.buildTimeline(project.scenes[sceneIdx].lines.map((l) => mediaFor(l)));
         director.seek(0); director.playing = true; director.forceCut = true;

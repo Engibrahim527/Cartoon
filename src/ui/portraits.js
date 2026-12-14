@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildCharacter } from '../engine/character.js';
 import { Performer } from '../engine/animator.js';
+import { createActor, isModel } from '../engine/actors.js';
 
 let r = null, scene, cam, env;
 const cache = new Map();
@@ -18,9 +19,7 @@ function studio(renderer) {
   return s;
 }
 
-export function portrait(def) {
-  const key = JSON.stringify(def);
-  if (cache.has(key)) return cache.get(key);
+function ensureRenderer() {
   if (!r) {
     r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(256, 256);
@@ -29,11 +28,41 @@ export function portrait(def) {
     scene = studio(r);
     cam = new THREE.PerspectiveCamera(26, 1, 0.05, 20);
   }
-  const ch = buildCharacter(def);
-  const p = new Performer(ch);
+}
+
+// صورة شخصية مبنية بالكود (فورية)
+export function portrait(def) {
+  const key = JSON.stringify(def);
+  if (cache.has(key)) return cache.get(key);
+  ensureRenderer();
+  const p = new Performer(buildCharacter(def));
+  const url = shoot(p, true);
+  cache.set(key, url);
+  return url;
+}
+
+// صورة لأي شخصية، بما فيها النماذج المستوردة (غير متزامنة)
+const pending = new Map();
+export async function portraitAsync(def) {
+  if (!isModel(def)) return portrait(def);
+  const key = JSON.stringify([def.model, def.modelHeight]);
+  if (cache.has(key)) return cache.get(key);
+  if (!pending.has(key)) pending.set(key, (async () => {
+    ensureRenderer();
+    const p = await createActor(def);
+    const url = shoot(p, false);
+    p.dispose?.();
+    cache.set(key, url);
+    return url;
+  })().finally(() => pending.delete(key)));
+  return pending.get(key);
+}
+
+function shoot(p, procedural) {
+  const ch = p.root;
   p.setEmotion('happy');
   for (let i = 0; i < 40; i++) p.update(i / 30, 1 / 30);
-  p.rig.lids.forEach((l) => (l.rotation.x = -1.1));
+  if (procedural) p.rig.lids.forEach((l) => (l.rotation.x = -1.1));
   scene.add(ch);
   ch.updateMatrixWorld(true);
   const head = p.headWorld();
@@ -42,8 +71,7 @@ export function portrait(def) {
   r.render(scene, cam);
   const url = r.domElement.toDataURL('image/png');
   scene.remove(ch);
-  dispose(ch);
-  cache.set(key, url);
+  if (procedural) dispose(ch);
   return url;
 }
 
@@ -64,12 +92,35 @@ export class LivePreview {
     this.alive = true;
     requestAnimationFrame(this.loop);
   }
-  set(def) {
-    if (this.ch) { this.scene.remove(this.ch); dispose(this.ch); }
-    this.ch = buildCharacter(def);
-    this.p = new Performer(this.ch);
+  async set(def) {
+    const token = (this.token = (this.token || 0) + 1);
+    let p;
+    if (isModel(def)) {
+      // لا نعيد تحميل النموذج إلا إذا تغيّر الملف أو الطول
+      const key = JSON.stringify(def.model);
+      if (key === this.modelKey && this.p) {
+        // تغيير الطول فقط: نعيد التحجيم بدل إعادة التحميل
+        const k = (def.modelHeight || 1.7) / this.loadedHeight;
+        this.p.inner.scale.setScalar(k);
+        this.p.rig.headHeight = this.baseHead * k;
+        return;
+      }
+      p = await createActor(def);
+      if (token !== this.token || !this.alive) { p.dispose?.(); return; }
+      this.modelKey = key;
+      this.loadedHeight = def.modelHeight || 1.7;
+      this.baseHead = p.rig.headHeight;
+    } else { p = new Performer(buildCharacter(def)); this.modelKey = null; }
+    this.clear();
+    this.p = p; this.ch = p.root;
     this.p.setEmotion(this.emo);
     this.scene.add(this.ch);
+  }
+  clear() {
+    if (!this.ch) return;
+    this.scene.remove(this.ch);
+    if (this.p?.dispose) this.p.dispose(); else dispose(this.ch);
+    this.ch = null; this.p = null;
   }
   loop() {
     if (!this.alive) return;
@@ -88,5 +139,5 @@ export class LivePreview {
     this.r.render(this.scene, this.cam);
     requestAnimationFrame(this.loop);
   }
-  destroy() { this.alive = false; if (this.ch) dispose(this.ch); this.r.dispose(); }
+  destroy() { this.alive = false; this.clear(); this.r.dispose(); }
 }

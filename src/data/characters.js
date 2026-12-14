@@ -83,3 +83,14 @@ export const PRESET_CHARACTERS = [
 
 export const SKIN_TONES = Object.values(S);
 export const HAIR_COLORS = Object.values(H);
+
+// شخصيات احترافية جاهزة بصيغة VRM (تُحمَّل من مجلد models/)
+// نموذج pixiv التجريبي: ترخيص يسمح بالاستخدام التجاري وإعادة التوزيع والتعديل دون اشتراط ذكر المؤلف.
+export const MODEL_PRESETS = [
+  {
+    id: 'vrm_sample', kind: 'model', name: 'سارة', gender: 'f', modelHeight: 1.6,
+    bio: 'شخصية احترافية بصيغة VRM (نموذج تجريبي من pixiv)',
+    model: { url: 'models/vrm-sample.vrm', format: 'vrm', file: 'vrm-sample.vrm', title: 'VRM1 Constraint Twist Sample', authors: 'pixiv Inc.', license: 'VRM Public License 1.0 (استخدام تجاري، إعادة توزيع وتعديل مسموحة)', expressions: ['aa', 'ih', 'ou', 'ee', 'oh', 'happy', 'angry', 'sad', 'surprised', 'relaxed', 'blink'] },
+    voice: { pitch: 1.25, rate: 1.0, eleven: '' },
+  },
+];
