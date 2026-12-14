@@ -15,7 +15,7 @@ import {
 } from './data/project.js';
 import { loadJSON, saveJSON, idbSet } from './data/storage.js';
 import { prepareLine, playBuffer, stopAllAudio, speakBrowser, audioCtx, hasBrowserArabic } from './audio/voice.js';
-import { h, $, select, openModal, toast } from './ui/dom.js';
+import { h, $, select, openModal, toast, confirmDialog } from './ui/dom.js';
 import { portrait } from './ui/portraits.js';
 import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download } from './export/recorder.js';
@@ -246,8 +246,8 @@ function duplicateScene() {
   const c = structuredClone(scene()); c.id = uid(); c.name += ' (نسخة)'; c.lines.forEach((l) => (l.id = uid()));
   project.scenes.splice(sceneIdx + 1, 0, c); persist(); selectScene(sceneIdx + 1);
 }
-function deleteScene() {
-  if (!confirm(`حذف «${scene().name}» نهائياً؟`)) return;
+async function deleteScene() {
+  if (!(await confirmDialog(`حذف «${scene().name}» نهائياً؟`, 'حذف'))) return;
   project.scenes.splice(sceneIdx, 1); persist(); selectScene(Math.max(0, sceneIdx - 1));
 }
 function moveScene(d) {
@@ -460,8 +460,8 @@ function openProjectMenu() {
     h('div', { class: 'actions' },
       h('button', { class: 'btn primary', onclick: () => download(new Blob([JSON.stringify({ ...project, characters: loadCustomCharacters() }, null, 2)], { type: 'application/json' }), `${project.title || 'hakaya'}.json`) }, '⬇ حفظ المشروع كملف'),
       h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
-      h('button', { class: 'btn', onclick: () => { if (!confirm('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).')) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); close(); } }, '✦ فيلم جديد'),
-      h('button', { class: 'btn', onclick: () => { if (!confirm('تحميل القصة التجريبية «كنز الجد»؟')) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); close(); } }, '📖 القصة التجريبية'),
+      h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
+      h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('تحميل القصة التجريبية «كنز الجد»؟ سيُستبدل المشروع الحالي.'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
 }
 

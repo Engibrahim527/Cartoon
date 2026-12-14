@@ -39,3 +39,14 @@ export function toast(msg, ms = 3000) {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
+
+// نافذة تأكيد داخل التطبيق (بديل confirm)
+export function confirmDialog(msg, yes = 'نعم، متابعة') {
+  return new Promise((res) => {
+    let done = false;
+    const close = openModal(h('div', {}, h('h2', {}, 'تأكيد'), h('p', { class: 'help' }, msg),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', onclick: () => { done = true; close(); res(true); } }, yes),
+        h('button', { class: 'btn', onclick: () => close() }, 'إلغاء'))), { onClose: () => { if (!done) res(false); } });
+  });
+}
