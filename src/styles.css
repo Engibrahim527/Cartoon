@@ -165,3 +165,14 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 .char-card .pro-badge { position: absolute; top: 6px; right: 6px; background: linear-gradient(135deg, #e7c46a, #b8862b); color: #1a140a; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 6px; letter-spacing: .5px; }
 .model-info div { margin: 2px 0; }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+
+/* كاتب القصص بالذكاء الاصطناعي */
+.btn.ai { background: linear-gradient(135deg, #6d4bd8, #b04bc4); border-color: transparent; color: #fff; }
+.btn.ai:hover { filter: brightness(1.12); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; max-height: 150px; overflow: auto; }
+.chip { padding: 4px 10px; border-radius: 999px; border: 1px solid #2a2f3a; background: #151922; color: var(--text, #ddd); font: inherit; font-size: 13px; cursor: pointer; }
+.chip.on { background: var(--gold); color: #111; border-color: var(--gold); font-weight: 700; }
+.progress.indeterminate > div { width: 30% !important; animation: indet 1.4s ease-in-out infinite; }
+@keyframes indet { 0% { transform: translateX(260%); } 100% { transform: translateX(-120%); } }
+.logline { font-size: 17px; line-height: 1.8; color: var(--gold2, #e8c66a); margin: 6px 0 10px; }
+.story-scenes { margin: 8px 0 4px; padding-inline-start: 22px; line-height: 2; }

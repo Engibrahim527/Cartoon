@@ -22,9 +22,10 @@ import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
 import { MOODS, sceneSoundtrack, duckCurve } from './audio/music.js';
+import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
 
 // ---------------- الحالة ----------------
-const settings = { elevenKey: '', elevenModel: 'eleven_multilingual_v2', browserVoice: true, quality: 'high', cinemaBars: true, subtitles: true, exportRes: 1080, ...loadJSON('hakaya.settings', {}) };
+const settings = { claudeKey: '', claudeModel: 'claude-opus-5-5', elevenKey: '', elevenModel: 'eleven_multilingual_v2', browserVoice: true, quality: 'high', cinemaBars: true, subtitles: true, exportRes: 1080, ...loadJSON('hakaya.settings', {}) };
 let project = loadProject();
 let characters = allCharacters();
 let sceneIdx = 0;
@@ -230,7 +231,8 @@ function renderScenes() {
       h('div', { class: 'name' }, h('span', {}, sc.name), h('span', { class: 'meta' }, `${sc.lines.length} سطر`)),
       h('div', { class: 'meta' }, `${label(SETS, sc.set)} · ${sc.cast.length} شخصيات`)));
   });
-  root.append(h('button', { class: 'btn wide', onclick: addScene }, '＋ مشهد جديد'));
+  root.append(h('button', { class: 'btn wide', onclick: addScene }, '＋ مشهد جديد'),
+    h('button', { class: 'btn wide ai', onclick: openStoryWriter }, '✨ اكتب قصة كاملة بالذكاء الاصطناعي'));
 
   const sc = scene();
   root.append(
@@ -468,12 +470,88 @@ async function generateAll() {
   finally { busy(false); }
 }
 
+// ---------------- كاتب القصص بالذكاء الاصطناعي ----------------
+const aiPrefs = { idea: '', genre: 'adventure', audience: 'family', scenes: 3, lines: 8, mode: 'new', cast: [], ...loadJSON('hakaya.ai', {}) };
+function openStoryWriter() {
+  if (!settings.claudeKey) { toast('أضف مفتاح Claude API من ⚙ الإعدادات لتفعيل كاتب القصص', 5000); return openSettings(); }
+  const o = { ...aiPrefs, cast: aiPrefs.cast.filter((id) => characters.some((c) => c.id === id)) };
+  const field = (lbl, el, help) => h('label', { class: 'field' }, lbl, el, help ? h('span', { class: 'help' }, help) : null);
+  const num = (key, min, max) => h('input', { type: 'number', min, max, value: o[key], onchange: (e) => (o[key] = Math.max(min, Math.min(max, Math.round(+e.target.value || min)))) });
+  const chips = h('div', { class: 'chips' }, characters.map((c) => {
+    const b = h('button', { class: 'chip' + (o.cast.includes(c.id) ? ' on' : ''), type: 'button', onclick: () => {
+      o.cast = o.cast.includes(c.id) ? o.cast.filter((x) => x !== c.id) : [...o.cast, c.id];
+      b.classList.toggle('on');
+    } }, c.name);
+    return b;
+  }));
+  const IDEAS = ['طفلان يجدان صندوقاً قديماً على شاطئ البحر فيه رسالة من بحّار', 'روبوت صغير في سفينة فضاء يتعلم معنى الصداقة', 'سباق طريف في السوق الشعبي قبل العيد', 'الجد يحكي لأحفاده عن الكرم في ليلة بالصحراء', 'سرّ اختفاء الكعك من مطبخ البيت'];
+  const ta = h('textarea', { dir: 'rtl', rows: 4, placeholder: 'مثال: ' + IDEAS[Math.floor(Math.random() * IDEAS.length)], oninput: (e) => (o.idea = e.target.value) }, o.idea);
+  const close = openModal(h('div', {},
+    h('h2', {}, '✨ كاتب القصص بالذكاء الاصطناعي'),
+    h('div', { class: 'help' }, 'اكتب فكرتك بسطر أو سطرين، وسيكتب Claude فيلماً كاملاً: مشاهد وديكورات وموسيقى وحواراً بانفعالات وحركات ولقطات، جاهزاً للتشغيل والتعديل.'),
+    field('فكرة القصة', ta, 'اتركها فارغة ليختار Claude فكرة أصيلة بنفسه.'),
+    h('div', { class: 'grid2' },
+      field('النوع', select(GENRES, o.genre, (v) => (o.genre = v))),
+      field('الجمهور', select(AUDIENCES, o.audience, (v) => (o.audience = v))),
+      field('عدد المشاهد', num('scenes', 1, 8)),
+      field('أسطر كل مشهد', num('lines', 3, 16))),
+    field('الشخصيات', chips, 'اختر شخصيات بعينها، أو اتركها كلها غير محددة ليختار Claude الأنسب.'),
+    field('أين تُوضع القصة؟', select([{ id: 'new', label: 'فيلم جديد (يستبدل المشروع الحالي)' }, { id: 'append', label: 'تكملة الفيلم الحالي (مشاهد جديدة بعده)' }], o.mode, (v) => (o.mode = v))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
+      Object.assign(aiPrefs, o); saveJSON('hakaya.ai', aiPrefs);
+      if (o.mode === 'new' && project.scenes.some((sc) => sc.lines.length) && !(await confirmDialog('سيُستبدل المشروع الحالي بالقصة الجديدة. احفظه أولاً من 📁 المشروع إن أردت الاحتفاظ به.'))) return;
+      close(); runStoryWriter(o);
+    } }, '✨ اكتب القصة'))));
+}
+
+async function runStoryWriter(o) {
+  const ac = new AbortController();
+  const status = h('div', { class: 'help' }, 'يفكّر Claude في القصة ويبني الشخصيات والأحداث…');
+  const bar = h('div', { style: 'width:4%' });
+  const close = openModal(h('div', {},
+    h('h2', {}, '✨ جارٍ كتابة القصة…'),
+    h('div', { class: 'progress indeterminate' }, bar), status,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ac.abort() }, 'إلغاء'))), { onClose: () => ac.abort() });
+  const pool = o.cast.length >= 2 ? characters.filter((c) => o.cast.includes(c.id)) : characters;
+  const target = o.scenes * o.lines;
+  try {
+    const story = await writeStory({
+      apiKey: settings.claudeKey, model: settings.claudeModel, characters: pool, signal: ac.signal,
+      idea: o.idea.trim(), genre: o.genre, audience: o.audience, scenes: o.scenes, linesPerScene: o.lines,
+      existing: o.mode === 'append' ? project.scenes.map((sc) => `${sc.name}\n${screenplayText(sc, characters)}`).join('\n\n') : '',
+      onProgress: ({ lines, scenes }) => {
+        bar.parentElement.classList.remove('indeterminate');
+        bar.style.width = Math.min(98, 6 + (lines / target) * 92) + '%';
+        status.textContent = `يكتب الآن… المشهد ${Math.max(1, scenes)} من ${o.scenes} · ${lines} سطر حوار`;
+      },
+    });
+    if (o.mode === 'append') { const at = project.scenes.length; project.scenes.push(...story.scenes); sceneIdx = at; }
+    else { project = { title: story.title, logline: story.logline, scenes: story.scenes, version: 1 }; sceneIdx = 0; }
+    persist(); mediaCache.clear(); timelineDirty = true; ensureSceneLoaded(true); renderAll(); close();
+    const n = story.scenes.reduce((k, sc) => k + sc.lines.length, 0);
+    openModal(h('div', {},
+      h('h2', {}, '🎬 ' + story.title),
+      story.logline ? h('p', { class: 'logline' }, story.logline) : null,
+      h('div', { class: 'help' }, `${story.scenes.length} مشاهد · ${n} سطر حوار. راجع الحوار وعدّل ما تشاء، ثم شغّل الفيلم.`),
+      h('ol', { class: 'story-scenes' }, story.scenes.map((sc) => h('li', {}, h('b', {}, sc.name), ' — ', label(SETS, sc.set), ' · ', sc.cast.map((id) => charById(id)?.name).join('، ')))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => { $('.modal-close').click(); runSequence(project.scenes.map((_, i) => i).slice(o.mode === 'append' ? project.scenes.length - story.scenes.length : 0)); } }, '▶ شاهد الفيلم'))));
+  } catch (e) {
+    close();
+    if (!ac.signal.aborted) toast('⚠ ' + (e.message || e), 7000); else toast('أُلغيت الكتابة');
+    console.error(e);
+  }
+}
+
 // ---------------- الإعدادات ----------------
 function openSettings() {
   const s = structuredClone(settings);
   const field = (lbl, el, help) => h('label', { class: 'field' }, lbl, el, help ? h('span', { class: 'help' }, help) : null);
   const close = openModal(h('div', {},
     h('h2', {}, '⚙ الإعدادات'),
+    h('div', { class: 'section-title' }, 'الذكاء الاصطناعي'),
+    field('مفتاح Claude API', h('input', { type: 'password', value: s.claudeKey, placeholder: 'sk-ant-…', oninput: (e) => (s.claudeKey = e.target.value.trim()) }),
+      'لكتابة القصص والسيناريوهات تلقائياً. احصل عليه من console.anthropic.com. يُحفظ على جهازك فقط ويُرسل مباشرة إلى Anthropic.'),
+    field('نموذج الكتابة', select(AI_MODELS, s.claudeModel, (v) => (s.claudeModel = v))),
     h('div', { class: 'section-title' }, 'الأصوات'),
     field('مفتاح ElevenLabs API', h('input', { type: 'password', value: s.elevenKey, placeholder: 'sk_…', oninput: (e) => (s.elevenKey = e.target.value.trim()) }),
       'يُحفظ على جهازك فقط ويُرسل مباشرة إلى ElevenLabs. يمنح أصواتاً عربية احترافية وتزامن شفاه دقيقاً وإمكانية تسجيل الصوت في الفيديو المصدَّر.'),
@@ -506,6 +584,7 @@ function openProjectMenu() {
     h('h2', {}, '📁 المشروع'),
     h('div', { class: 'help' }, 'يُحفظ مشروعك تلقائياً في هذا المتصفح. صدّره كملف لتحتفظ بنسخة أو تنقله لجهاز آخر.'),
     h('div', { class: 'actions' },
+      h('button', { class: 'btn accent', onclick: () => { close(); openStoryWriter(); } }, '✨ قصة بالذكاء الاصطناعي'),
       h('button', { class: 'btn primary', onclick: () => download(new Blob([JSON.stringify({ ...project, characters: loadCustomCharacters() }, null, 2)], { type: 'application/json' }), `${project.title || 'hakaya'}.json`) }, '⬇ حفظ المشروع كملف'),
       h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
@@ -666,6 +745,7 @@ $('#btnExport').onclick = openExport;
 $('#btnSettings').onclick = openSettings;
 $('#btnProject').onclick = openProjectMenu;
 $('#btnScreenplay').onclick = openScreenplay;
+$('#btnAI').onclick = openStoryWriter;
 $('#btnGenAll').onclick = generateAll;
 $('#btnAddLine').onclick = () => addLine(scene().lines.length);
 $('#scrub').addEventListener('input', async (e) => {
