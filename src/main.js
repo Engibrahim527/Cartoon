@@ -21,6 +21,7 @@ import { importModelFile } from './ui/modelImport.js';
 import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
+import { MOODS, sceneSoundtrack, duckCurve } from './audio/music.js';
 
 // ---------------- الحالة ----------------
 const settings = { elevenKey: '', elevenModel: 'eleven_multilingual_v2', browserVoice: true, quality: 'high', cinemaBars: true, subtitles: true, exportRes: 1080, ...loadJSON('hakaya.settings', {}) };
@@ -86,8 +87,20 @@ async function prepareTimeline({ generate = false } = {}) {
     media.push(m);
   }
   director.buildTimeline(media);
+  director.soundtrack = sceneSoundtrack(audioCtx(), sc, director.timeline, director.duration);
   timelineDirty = false;
   renderLineBadges();
+}
+
+// الموسيقى والأجواء والمؤثرات كمقاطع تبدأ مع المشهد
+function soundtrackClips(sc, d) {
+  const st = d.soundtrack; if (!st) return [];
+  const vol = sc.musicVol ?? 0.55;
+  const out = [];
+  if (st.music) out.push({ buffer: st.music, gain: vol, curve: duckCurve(d.timeline, 1, 0.38) });
+  if (st.ambience) out.push({ buffer: st.ambience, gain: 0.55 });
+  if (st.sfx) out.push({ buffer: st.sfx, gain: 0.9 });
+  return out;
 }
 
 // ---------------- التشغيل ----------------
@@ -104,6 +117,7 @@ async function play(from = director.time) {
     const m = e.media;
     if (m.buffer && e.end > from) playBuffer(m.buffer, Math.max(0, e.start - from), Math.max(0, from - e.start));
   }
+  for (const c of soundtrackClips(scene(), director)) if (from < c.buffer.duration) playBuffer(c.buffer, 0, from, c);
   $('#btnToggle').textContent = '❚❚';
 }
 function pause() {
@@ -223,6 +237,12 @@ function renderScenes() {
     h('div', { class: 'section-title' }, 'إعدادات المشهد الحالي'),
     h('label', { class: 'field' }, 'اسم المشهد', h('input', { value: sc.name, onchange: (e) => { sc.name = e.target.value; persist(); renderScenes(); } })),
     h('label', { class: 'field' }, 'الديكور', select(SETS, sc.set, (v) => { sc.set = v; persist(); ensureSceneLoaded(); renderScenes(); })),
+    h('div', { class: 'section-title' }, 'الموسيقى والصوت'),
+    h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; })),
+    h('label', { class: 'field' }, 'مستوى الموسيقى', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sc.musicVol ?? 0.55, onchange: (e) => { sc.musicVol = +e.target.value; persist(); } })),
+    h('div', { class: 'row-gap', style: 'flex-wrap:wrap' },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.ambience !== false, onchange: (e) => { sc.ambience = e.target.checked; persist(); timelineDirty = true; } }), ' أصوات المكان'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.sfx !== false, onchange: (e) => { sc.sfx = e.target.checked; persist(); timelineDirty = true; } }), ' مؤثرات الحركات')),
     h('div', { class: 'section-title' }, 'طاقم المشهد'),
     h('div', { class: 'cast' }, sc.cast.map((id, i) => {
       const c = charById(id); if (!c) return null;
@@ -552,6 +572,7 @@ async function exportOffline(scope, res) {
       sceneIdx = idx; await ensureSceneLoaded(true); await prepareTimeline();
       plan.push({ idx, offset: total, duration: director.duration, frames: Math.ceil(director.duration * fps) });
       for (const e of director.timeline) if (e.media.buffer) clips.push({ at: total + e.start, buffer: e.media.buffer });
+      for (const c of soundtrackClips(scene(), director)) clips.push({ ...c, at: total });
       total += director.duration;
     }
     const audio = clips.length ? await mixAudio(clips, total) : null;

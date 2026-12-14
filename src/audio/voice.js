@@ -102,11 +102,19 @@ function envelope(buffer) {
 export const envAt = (env, t) => (env ? env[Math.max(0, Math.min(env.length - 1, Math.floor(t * 60)))] : 0);
 
 const playing = new Set();
-export function playBuffer(buffer, when = 0, offset = 0) {
+// curve: نقاط [زمن المقطع، الكسب] لأتمتة مستوى الصوت (مثل خفض الموسيقى أثناء الكلام)
+export function playBuffer(buffer, when = 0, offset = 0, { gain = 1, curve = null } = {}) {
   const c = audioCtx();
   const src = c.createBufferSource();
   src.buffer = buffer;
-  const g = c.createGain(); g.gain.value = 1;
+  const g = c.createGain(); g.gain.value = gain;
+  if (curve) {
+    const t0 = c.currentTime + Math.max(0, when) - offset; // زمن السياق الموافق لبداية المقطع
+    let last = curve[0][1];
+    for (const [t, v] of curve) if (t <= offset) last = v;
+    g.gain.setValueAtTime(last * gain, c.currentTime);
+    for (const [t, v] of curve) if (t > offset) g.gain.linearRampToValueAtTime(v * gain, t0 + t);
+  }
   src.connect(g); g.connect(c.destination); g.connect(recordDest);
   src.start(c.currentTime + Math.max(0, when), offset);
   playing.add(src);

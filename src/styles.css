@@ -164,3 +164,4 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 @media (max-width: 380px) { .brand { display: none; } }
 .char-card .pro-badge { position: absolute; top: 6px; right: 6px; background: linear-gradient(135deg, #e7c46a, #b8862b); color: #1a140a; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 6px; letter-spacing: .5px; }
 .model-info div { margin: 2px 0; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }

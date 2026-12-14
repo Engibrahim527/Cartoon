@@ -28,7 +28,12 @@ async function pickAudio() {
 // clips: [{at (ثانية في الفيلم), buffer: AudioBuffer}]
 export async function mixAudio(clips, total) {
   const ctx = new OfflineAudioContext(2, Math.ceil(total * 48000) + 4800, 48000);
-  for (const c of clips) { const s = ctx.createBufferSource(); s.buffer = c.buffer; s.connect(ctx.destination); s.start(Math.max(0, c.at)); }
+  for (const c of clips) {
+    const s = ctx.createBufferSource(); s.buffer = c.buffer;
+    const g = ctx.createGain(); g.gain.value = c.gain ?? 1;
+    if (c.curve) { g.gain.setValueAtTime(c.curve[0][1] * (c.gain ?? 1), 0); for (const [t, v] of c.curve) g.gain.linearRampToValueAtTime(v * (c.gain ?? 1), c.at + t); }
+    s.connect(g); g.connect(ctx.destination); s.start(Math.max(0, c.at));
+  }
   return ctx.startRendering();
 }
 
