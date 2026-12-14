@@ -259,6 +259,22 @@ function ambience(L, R, set, dur, seed) {
         for (let k = 0; k < n; k++) addChirp(L, R, t + k * 0.09, f, f * (1.1 + r() * 0.4), 0.06, 0.05, pan);
       }
       break;
+    case 'beach':
+      addNoise(L, R, 0, dur, 0.3, { lp: 0.04, lfo: 0.11, lfoDepth: 0.95, pan: -0.2 });
+      addNoise(L, R, 0, dur, 0.18, { lp: 0.08, lfo: 0.09, lfoDepth: 0.9, pan: 0.3 });
+      for (let t = 1; t < dur; t += 3 + r() * 5) addChirp(L, R, t, 1800, 1500, 0.25, 0.03, r() * 2 - 1); // نوارس
+      break;
+    case 'forest':
+      for (let t = 0.1; t < dur; t += 0.28 + r() * 0.15) for (let k = 0; k < 4; k++) addChirp(L, R, t + k * 0.035, 3900, 3850, 0.025, 0.018, -0.4);
+      for (let t = 0.2; t < dur; t += 0.05 + r() * 0.4) addDrum(L, R, t, 'k', 0.02 + r() * 0.04); // طقطقة النار
+      addNoise(L, R, 0, dur, 0.05, { lp: 0.02, lfo: 0.1, lfoDepth: 0.5 });
+      break;
+    case 'spaceship':
+      addTone(L, R, 0, 55, dur, 0.05, 0, 'ney', 0); addTone(L, R, 0, 110.5, dur, 0.025, 0.2, 'ney', 0);
+      addNoise(L, R, 0, dur, 0.04, { lp: 0.03, lfo: 0.05, lfoDepth: 0.3 });
+      for (let t = 2; t < dur; t += 4 + r() * 6) addChirp(L, R, t, 1200, 1600, 0.08, 0.02, 0.6);
+      break;
+    case 'souq':
     case 'oldtown':
       // همهمة سوق بعيدة
       for (let k = 0; k < 4; k++) addNoise(L, R, 0, dur, 0.05, { lp: 0.08 + k * 0.03, lfo: 1.5 + k * 0.7, lfoDepth: 0.9, pan: k / 2 - 0.75 });

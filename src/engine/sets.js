@@ -1,5 +1,6 @@
 // الديكورات (المشاهد): تُبنى إجرائياً بالكود، لكل منها إضاءتها وسماؤها وضبابها.
 import * as THREE from 'three';
+import { BUILDERS2 } from './sets2.js';
 
 function canvasTex(w, h, draw, repeat = [1, 1]) {
   const c = document.createElement('canvas');
@@ -299,6 +300,6 @@ const BUILDERS = {
 export function buildSet(id, scene) {
   const group = new THREE.Group();
   group.name = 'set:' + id;
-  const info = (BUILDERS[id] || BUILDERS.majlis)(group, scene);
+  const info = (BUILDERS[id] || BUILDERS2[id] || BUILDERS.majlis)(group, scene);
   return { group, ...info };
 }

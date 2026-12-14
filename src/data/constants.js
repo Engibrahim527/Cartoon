@@ -56,6 +56,12 @@ export const SETS = [
   { id: 'classroom', label: 'فصل دراسي' },
   { id: 'garden', label: 'حديقة نهارية' },
   { id: 'rooftop', label: 'سطح مدينة ليلاً' },
+  { id: 'souq', label: 'سوق شعبي' },
+  { id: 'beach', label: 'شاطئ عند الغروب' },
+  { id: 'palace', label: 'قاعة القصر' },
+  { id: 'forest', label: 'غابة ومخيم ليلاً' },
+  { id: 'spaceship', label: 'سفينة فضاء' },
+  { id: 'livingroom', label: 'بيت عصري' },
 ];
 
 export const HAIR_STYLES = [
