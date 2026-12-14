@@ -251,7 +251,14 @@ export class Director {
     // اهتزاز يدوي خفيف
     const hx = Math.sin(t * 0.9) * 0.006 + Math.sin(t * 2.3) * 0.003, hy = Math.sin(t * 1.1 + 1) * 0.005;
     cam.position.copy(s.pos).add(V3(hx, hy, 0));
-    cam.fov = s.fov; cam.updateProjectionMatrix();
+    let fov = s.fov;
+    if (cam.aspect < 1.3) {
+      // إطار عمودي أو مربع: نحافظ على جزء كافٍ من العرض الأفقي للقطة المصممة لـ 16:9
+      const keep = cam.aspect < 1 ? 0.58 : 0.85;
+      const hf = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * (16 / 9)) * keep;
+      fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / cam.aspect));
+    }
+    cam.fov = fov; cam.updateProjectionMatrix();
     cam.lookAt(s.target.clone().add(V3(hx * 0.5, hy * 0.5, 0)));
     s.focus = (focusTarget || s.target).distanceTo(cam.position);
   }

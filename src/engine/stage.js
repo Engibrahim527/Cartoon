@@ -105,7 +105,7 @@ export class Stage {
   render(t, focusDist) {
     if (this.setInfo?.tick) this.setInfo.tick(t);
     this.grade.uniforms.time.value = t % 100;
-    this.grade.uniforms.bars.value = this.cinemaBars ? 0.06 : 0;
+    this.grade.uniforms.bars.value = this.cinemaBars && this.camera.aspect > 1.3 ? 0.06 : 0;
     if (focusDist) {
       this.bokeh.uniforms.focus.value = focusDist;
       // فتحة عدسة أكبر في اللقطات القريبة

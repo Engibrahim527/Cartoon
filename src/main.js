@@ -514,23 +514,35 @@ function openProjectMenu() {
 }
 
 // ---------------- التصدير ----------------
+const FORMATS = [
+  { id: 'landscape', label: '▭ أفقي 16:9 — يوتيوب والتلفاز' },
+  { id: 'vertical', label: '▯ عمودي 9:16 — شورتس، تيك توك، ريلز' },
+  { id: 'square', label: '□ مربع 1:1 — إنستغرام' },
+];
+function exportSize(res, format) {
+  const s = res === 720 ? 720 : 1080;
+  if (format === 'vertical') return [s, Math.round(s * 16 / 9)];
+  if (format === 'square') return [s, s];
+  return [Math.round(s * 16 / 9), s];
+}
 function openExport() {
-  let scope = 'all', res = settings.exportRes;
+  let scope = 'all', res = settings.exportRes, format = settings.exportFormat || 'landscape';
   const browserLines = project.scenes.flatMap((s) => s.lines).filter((l) => !l.audioKey && !(settings.elevenKey && charById(l.char)?.voice?.eleven));
   const close = openModal(h('div', {},
     h('h2', {}, '⬇ تصدير الفيلم كفيديو'),
     h('label', { class: 'field' }, 'ما الذي تريد تصديره؟', select([{ id: 'all', label: `الفيلم كاملاً (${project.scenes.length} مشاهد)` }, { id: 'scene', label: `المشهد الحالي فقط: ${scene().name}` }], scope, (v) => (scope = v))),
+    h('label', { class: 'field' }, 'الشكل', select(FORMATS, format, (v) => (format = v))),
     h('label', { class: 'field' }, 'الدقة', select([{ id: 1080, label: '1080p — Full HD' }, { id: 720, label: '720p — أسرع' }], res, (v) => (res = +v))),
     browserLines.length ? h('div', { class: 'help', style: 'color:#f3c56c' }, `⚠ ${browserLines.length} سطر تستخدم صوت المتصفح، وهذا الصوت لا يمكن تسجيله داخل الفيديو. لصوت كامل في الفيديو: ولّد الأصوات عبر ElevenLabs أو أرفق تسجيلاتك (🎤).`) : null,
     h('div', { class: 'help' }, offlineSupported()
       ? 'يُصيَّر الفيلم إطاراً بإطار بمعدل 30 إطاراً في الثانية إلى ملف MP4، فيخرج سلساً ومتزامناً حتى على الأجهزة البطيئة. أبقِ الصفحة مفتوحة حتى ينتهي.'
       : 'متصفحك لا يدعم التصدير إطاراً بإطار، لذلك سيُسجَّل الفيلم في الزمن الحقيقي (WebM). استخدم Chrome أو Edge لأفضل نتيجة.'),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => { close(); offlineSupported() ? exportOffline(scope, res) : startRecording(scope, res); } }, '● بدء التصدير'))));
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => { close(); settings.exportFormat = format; offlineSupported() ? exportOffline(scope, res, format) : startRecording(scope, res, format); } }, '● بدء التصدير'))));
 }
-function startRecording(scope, res) {
+function startRecording(scope, res, format) {
   settings.exportRes = res; saveJSON('hakaya.settings', settings);
   pause();
-  const W = res === 720 ? 1280 : 1920, H = res === 720 ? 720 : 1080;
+  const [W, H] = exportSize(res, format);
   stage.resize(W, H);
   recorder = new Recorder(stage.canvas, W, H);
   recorder.start();
@@ -550,11 +562,11 @@ async function finishRecording() {
   download(blob, `${project.title || 'hakaya'}.${ext}`);
   toast(`تم تصدير الفيلم (${(blob.size / 1e6).toFixed(1)} ميغابايت)`, 5000);
 }
-async function exportOffline(scope, res) {
+async function exportOffline(scope, res, format) {
   settings.exportRes = res; saveJSON('hakaya.settings', settings);
   pause(); sequence = null;
   const indices = scope === 'all' ? project.scenes.map((_, i) => i) : [sceneIdx];
-  const W = res === 720 ? 1280 : 1920, H = res === 720 ? 720 : 1080, fps = 30;
+  const [W, H] = exportSize(res, format), fps = 30;
   let cancelled = false;
   const bar = h('div');
   const label = h('div', { class: 'help' }, 'جارٍ تجهيز المشاهد والأصوات…');

@@ -26,16 +26,17 @@ export class Recorder {
     ctx.drawImage(this.src, 0, 0, W, H);
     if (this.title && this.titleAlpha > 0.01) {
       ctx.save(); ctx.globalAlpha = this.titleAlpha; ctx.direction = 'rtl'; ctx.textAlign = 'center';
-      ctx.font = `700 ${Math.round(H * 0.055)}px Amiri, serif`; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 20;
+      ctx.font = `700 ${Math.round(Math.min(H * 0.055, W * 0.075))}px Amiri, serif`; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 20;
       ctx.fillText(this.title, W / 2, H * 0.18); ctx.restore();
     }
     if (this.subtitle) {
       ctx.save(); ctx.direction = 'rtl'; ctx.textAlign = 'center';
-      const fs = Math.round(H * 0.036);
+      const fs = Math.round(Math.min(H * 0.036, W * 0.05));
+      const base = W / H < 1 ? 0.74 : 0.9; // في العمودي نرفع الترجمة فوق أزرار تيك توك ويوتيوب شورتس
       ctx.font = `700 ${fs}px Cairo, sans-serif`;
-      const lines = wrap(ctx, this.subtitle, W * 0.8);
+      const lines = wrap(ctx, this.subtitle, W * (W / H < 1 ? 0.86 : 0.8));
       lines.forEach((l, i) => {
-        const y = H * 0.9 - (lines.length - 1 - i) * fs * 1.35;
+        const y = H * base - (lines.length - 1 - i) * fs * 1.35;
         ctx.lineWidth = fs * 0.18; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineJoin = 'round';
         ctx.strokeText(l, W / 2, y); ctx.fillStyle = '#fff'; ctx.fillText(l, W / 2, y);
       });
