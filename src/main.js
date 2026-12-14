@@ -618,6 +618,12 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab-body').forEach((x) => x.classList.toggle('hidden', x.id !== 'tab-' + b.dataset.tab));
 }));
+document.querySelectorAll('#mobileNav button').forEach((b) => b.addEventListener('click', () => {
+  const pane = b.dataset.pane;
+  document.body.dataset.pane = pane;
+  document.querySelectorAll('#mobileNav button').forEach((x) => x.classList.toggle('active', x === b));
+  if (pane !== 'script') document.querySelector(`.tabs button[data-tab=${pane}]`).click();
+}));
 $('#projectTitle').addEventListener('input', (e) => { project.title = e.target.value; persist(); });
 $('#btnPlay').onclick = () => { sequence = null; play(0); };
 $('#btnPlayAll').onclick = () => runSequence(project.scenes.map((_, i) => i));
@@ -654,4 +660,7 @@ ensureSceneLoaded(true);
 prepareTimeline().then(() => director.seek(0));
 fitCanvasCss();
 requestAnimationFrame(loop);
+if ('serviceWorker' in navigator && import.meta.env.PROD && location.protocol === 'https:' && !location.hostname.endsWith('claudeusercontent.com')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 window.__hakaya = { director, stage, play, pause, get project() { return project; } };

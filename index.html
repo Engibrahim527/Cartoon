@@ -2,20 +2,28 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#14171d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="حكايا" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>استوديو حكايا — صناعة أفلام كرتون ثلاثية الأبعاد</title>
   <meta name="claude:search" content="Hakaya Studio: an Arabic 3D cartoon-film maker. Write dialogue, pick from 30 characters, set emotions, gestures and camera shots, and an automatic director stages the scene with lip-sync, cinematic lighting and subtitles. Six sets including a majlis, old town, desert camp and classroom." />
 </head>
-<body>
+<body data-pane="script">
   <header class="topbar">
     <div class="brand"><span class="logo">✦</span> استوديو حكايا</div>
     <input id="projectTitle" class="title-input" aria-label="اسم الفيلم" />
     <div class="top-actions">
-      <button id="btnPlay" class="btn primary">▶ تشغيل المشهد</button>
-      <button id="btnPlayAll" class="btn">🎬 الفيلم كاملاً</button>
-      <button id="btnExport" class="btn accent">⬇ تصدير فيديو</button>
-      <button id="btnProject" class="btn ghost">📁 المشروع</button>
-      <button id="btnSettings" class="btn ghost">⚙ الإعدادات</button>
+      <button id="btnPlay" class="btn primary"><span class="ic">▶</span><span class="lbl"> تشغيل المشهد</span></button>
+      <button id="btnPlayAll" class="btn"><span class="ic">🎬</span><span class="lbl"> الفيلم كاملاً</span></button>
+      <button id="btnExport" class="btn accent"><span class="ic">⬇</span><span class="lbl"> تصدير فيديو</span></button>
+      <button id="btnProject" class="btn ghost"><span class="ic">📁</span><span class="lbl"> المشروع</span></button>
+      <button id="btnSettings" class="btn ghost"><span class="ic">⚙</span><span class="lbl"> الإعدادات</span></button>
     </div>
   </header>
 
@@ -63,6 +71,12 @@
       <button id="btnAddLine" class="btn wide">＋ إضافة سطر حوار</button>
     </aside>
   </main>
+
+  <nav id="mobileNav" class="mobile-nav" aria-label="التنقل">
+    <button data-pane="script" class="active"><span>✍</span>الحوار</button>
+    <button data-pane="scenes"><span>🎞</span>المشاهد</button>
+    <button data-pane="library"><span>🧑‍🤝‍🧑</span>الشخصيات</button>
+  </nav>
 
   <div id="modal" class="modal hidden"><div class="modal-box"><button class="modal-close" aria-label="إغلاق">✕</button><div class="modal-body"></div></div></div>
   <div id="toast" class="toast"></div>

@@ -1,0 +1,27 @@
+// اختبار واجهة الجوال بمحاكاة Pixel 7
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium, devices } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const ctx = await b.newContext({ ...devices['Pixel 7'] });
+const p = await ctx.newPage();
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+p.on('console', m => { if (m.type()==='error') console.log('ERR', m.text().slice(0,200)); });
+await p.goto(process.env.URL || 'http://localhost:5199/');
+await p.waitForTimeout(6000);
+await p.screenshot({ path: SP + '/mob1.png' });
+await p.tap('#mobileNav button[data-pane=library]');
+await p.waitForTimeout(5000);
+await p.screenshot({ path: SP + '/mob2.png' });
+await p.tap('#mobileNav button[data-pane=scenes]');
+await p.waitForTimeout(800);
+await p.screenshot({ path: SP + '/mob3.png' });
+await p.tap('#mobileNav button[data-pane=library]');
+await p.locator('.char-card .acts button:nth-child(2)').first().tap();
+await p.waitForTimeout(3000);
+await p.screenshot({ path: SP + '/mob4.png' });
+await p.tap('.modal-close');
+await p.tap('#btnPlay');
+await p.waitForTimeout(6000);
+await p.screenshot({ path: SP + '/mob5.png' });
+console.log('manifest', await p.evaluate(() => fetch('./manifest.webmanifest').then(r => r.status)));
+await b.close();
