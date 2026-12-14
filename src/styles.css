@@ -176,3 +176,12 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 @keyframes indet { 0% { transform: translateX(260%); } 100% { transform: translateX(-120%); } }
 .logline { font-size: 17px; line-height: 1.8; color: var(--gold2, #e8c66a); margin: 6px 0 10px; }
 .story-scenes { margin: 8px 0 4px; padding-inline-start: 22px; line-height: 2; }
+.story-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
+.story-card { display: flex; flex-direction: column; gap: 4px; text-align: right; padding: 14px; border-radius: 12px; border: 1px solid #2a2f3a; background: #151922; color: inherit; font: inherit; cursor: pointer; transition: border-color .15s, transform .15s; }
+.story-card:hover { border-color: var(--gold); transform: translateY(-2px); }
+.story-card .icon { font-size: 30px; }
+.story-card b { font-size: 17px; color: var(--gold); }
+.story-card .aud { font-size: 12px; opacity: .7; }
+.story-card .log { font-size: 13px; line-height: 1.7; opacity: .9; }
+.btn:disabled { opacity: .4; cursor: default; }
+.panel-head h2 { white-space: nowrap; } .panel-head .row-gap { flex-wrap: wrap; justify-content: flex-end; }

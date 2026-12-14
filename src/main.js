@@ -22,6 +22,7 @@ import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
 import { MOODS, sceneSoundtrack, duckCurve } from './audio/music.js';
+import { STORIES, storyProject } from './data/stories.js';
 import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
 
 // ---------------- الحالة ----------------
@@ -49,7 +50,25 @@ stage.cinemaBars = settings.cinemaBars;
 
 const scene = () => project.scenes[sceneIdx];
 const charById = (id) => characters.find((c) => c.id === id);
-const persist = () => { saveProject(project); };
+// حفظ تلقائي مع سجلّ تراجع/إعادة (تُدمج التعديلات المتتابعة السريعة في خطوة واحدة)
+const undoStack = [], redoStack = [];
+let lastSaved = JSON.stringify(project), lastPush = 0;
+const persist = () => {
+  const now = JSON.stringify(project);
+  if (now === lastSaved) return;
+  if (Date.now() - lastPush > 800) { undoStack.push(lastSaved); if (undoStack.length > 100) undoStack.shift(); }
+  lastPush = Date.now(); redoStack.length = 0; lastSaved = now;
+  saveProject(project); updateUndoButtons();
+};
+function restore(from, to, msg) {
+  if (!from.length) return toast(msg[1]);
+  to.push(lastSaved); lastSaved = from.pop(); lastPush = 0;
+  project = JSON.parse(lastSaved); sceneIdx = Math.min(sceneIdx, project.scenes.length - 1);
+  saveProject(project); pause(); timelineDirty = true; ensureSceneLoaded(true); renderAll(); updateUndoButtons(); toast(msg[0], 1200);
+}
+const undo = () => restore(undoStack, redoStack, ['↶ تراجع', 'لا يوجد ما يُتراجع عنه']);
+const redo = () => restore(redoStack, undoStack, ['↷ إعادة', 'لا يوجد ما يُعاد']);
+function updateUndoButtons() { const u = $('#btnUndo'), r = $('#btnRedo'); if (u) { u.disabled = !undoStack.length; r.disabled = !redoStack.length; } }
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 // ---------------- تحميل المشهد والخط الزمني ----------------
@@ -470,6 +489,24 @@ async function generateAll() {
   finally { busy(false); }
 }
 
+// ---------------- مكتبة القصص الجاهزة ----------------
+function openStoryLibrary() {
+  const load = async (st) => {
+    close();
+    if (project.scenes.some((sc) => sc.lines.length) && !(await confirmDialog(`فتح «${st.title}» سيستبدل المشروع الحالي (يمكنك التراجع بـ ↶).`))) return;
+    project = storyProject(st.id, characters); sceneIdx = 0;
+    persist(); mediaCache.clear(); timelineDirty = true; ensureSceneLoaded(true); renderAll(); toast('📖 ' + st.title);
+  };
+  const close = openModal(h('div', {},
+    h('h2', {}, '📚 مكتبة القصص'),
+    h('div', { class: 'help' }, 'أفلام قصيرة جاهزة للمشاهدة والتعديل والتصدير. استخدمها نقطة انطلاق لقصصك.'),
+    h('div', { class: 'story-grid' },
+      [{ id: 'sample', icon: '🗺', title: 'كنز الجد', audience: 'العائلة كلها', logline: 'الجد يكشف لأحفاده سرّ خريطة قديمة مخبأة في البيت.' }, ...STORIES].map((st) =>
+        h('button', { class: 'story-card', onclick: () => st.id === 'sample' ? (close(), confirmDialog('تحميل «كنز الجد»؟ سيُستبدل المشروع الحالي.').then((ok) => { if (ok) { project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } })) : load(st) },
+          h('span', { class: 'icon' }, st.icon), h('b', {}, st.title), h('span', { class: 'aud' }, st.audience), h('span', { class: 'log' }, st.logline)))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ai', onclick: () => { close(); openStoryWriter(); } }, '✨ أو اكتب قصة جديدة بالذكاء الاصطناعي'))), { wide: true });
+}
+
 // ---------------- كاتب القصص بالذكاء الاصطناعي ----------------
 const aiPrefs = { idea: '', genre: 'adventure', audience: 'family', scenes: 3, lines: 8, mode: 'new', cast: [], ...loadJSON('hakaya.ai', {}) };
 function openStoryWriter() {
@@ -588,6 +625,7 @@ function openProjectMenu() {
       h('button', { class: 'btn primary', onclick: () => download(new Blob([JSON.stringify({ ...project, characters: loadCustomCharacters() }, null, 2)], { type: 'application/json' }), `${project.title || 'hakaya'}.json`) }, '⬇ حفظ المشروع كملف'),
       h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
+      h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 مكتبة القصص'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('تحميل القصة التجريبية «كنز الجد»؟ سيُستبدل المشروع الحالي.'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
 }
@@ -746,6 +784,9 @@ $('#btnSettings').onclick = openSettings;
 $('#btnProject').onclick = openProjectMenu;
 $('#btnScreenplay').onclick = openScreenplay;
 $('#btnAI').onclick = openStoryWriter;
+$('#btnUndo').onclick = undo;
+$('#btnRedo').onclick = redo;
+updateUndoButtons();
 $('#btnGenAll').onclick = generateAll;
 $('#btnAddLine').onclick = () => addLine(scene().lines.length);
 $('#scrub').addEventListener('input', async (e) => {
@@ -761,6 +802,10 @@ $('#camMode').onchange = (e) => {
   if (free) { const cur = director.camState; controls.target.copy(cur.target); toast('اسحب للدوران، والعجلة للتقريب، وزر الفأرة الأيمن للتحريك'); }
 };
 window.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.target.matches('input, textarea') && (e.code === 'KeyZ' || e.code === 'KeyY')) {
+    e.preventDefault(); (e.code === 'KeyY' || e.shiftKey) ? redo() : undo(); return;
+  }
   if (e.target.matches('input, textarea, select')) return;
   if (e.code === 'Space') { e.preventDefault(); director.playing ? pause() : play(); }
 });
