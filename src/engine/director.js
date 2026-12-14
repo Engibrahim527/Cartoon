@@ -1,0 +1,255 @@
+// المخرج: يضع الممثلين في المشهد، يبني الخط الزمني للحوار، يختار اللقطات ويحرك الكاميرا.
+import * as THREE from 'three';
+import { buildCharacter } from './character.js';
+import { Performer } from './animator.js';
+import { envAt } from '../audio/voice.js';
+
+const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const INTRO = 2.2; // لقطة تأسيسية في بداية المشهد
+
+export class Director {
+  constructor(stage) {
+    this.stage = stage;
+    this.performers = new Map();
+    this.timeline = [];
+    this.time = 0;
+    this.playing = false;
+    this.duration = 0;
+    this.onLine = null;
+    this.camState = { pos: V3(0, 1.5, 6), target: V3(0, 1.1, 0), fov: 35, focus: 5 };
+    this.freeCam = null;
+  }
+
+  // ---------- تجهيز المشهد ----------
+  loadScene(scene, characters) {
+    this.scene = scene;
+    this.stage.loadSet(scene.set);
+    for (const p of this.performers.values()) this.stage.actors.remove(p.root);
+    this.performers.clear();
+    const cast = scene.cast.filter((id) => characters.find((c) => c.id === id));
+    const n = cast.length;
+    const spacing = n > 4 ? 0.95 : 1.15;
+    cast.forEach((id, i) => {
+      const def = characters.find((c) => c.id === id);
+      const root = buildCharacter(def);
+      const x = (i - (n - 1) / 2) * spacing;
+      const z = -Math.abs(x) * 0.35 + 0.3;
+      root.position.set(x, 0, z);
+      const p = new Performer(root);
+      p.home = root.position.clone();
+      // يقفون على قوس يواجه نقطة أمامهم
+      p.homeYaw = Math.atan2(-x * 0.9, 2.2);
+      p.setYaw(p.homeYaw);
+      this.stage.actors.add(root);
+      this.performers.set(id, p);
+    });
+    this.resetPose();
+  }
+
+  resetPose() {
+    for (const p of this.performers.values()) {
+      p.root.position.copy(p.home); p.setYaw(p.homeYaw); p.root.visible = true;
+      p.walk = null; p.action = null; p.speech = null; p.setEmotion('neutral'); p.lookTarget = null;
+    }
+  }
+
+  // media: مصفوفة لكل سطر {duration, track, buffer?, env?, mode}
+  buildTimeline(media) {
+    let t = INTRO;
+    this.timeline = this.scene.lines.map((line, i) => {
+      const m = media[i];
+      const walkLead = line.action === 'walk_in' ? 1.8 : 0;
+      const start = t + walkLead;
+      const entry = { line, index: i, start, end: start + m.duration, media: m, walkStart: t };
+      t = entry.end + (line.pause ?? 0.35);
+      return entry;
+    });
+    this.duration = t + 1.0;
+    this.planShots();
+    return this.timeline;
+  }
+
+  // اختيار تلقائي للقطات بأسلوب سينمائي: تأسيسية ← متوسطة ← لقطات عكسية من فوق الكتف ← قريبة للانفعالات القوية
+  planShots() {
+    let prevSpeaker = null;
+    this.timeline.forEach((e, i) => {
+      const L = e.line;
+      const listener = this.pickListener(L.char, prevSpeaker);
+      e.listener = listener;
+      let shot = L.shot;
+      if (shot === 'auto') {
+        const strong = ['angry', 'surprised', 'scared', 'sad'].includes(L.emotion);
+        const len = e.end - e.start;
+        if (i === 0) shot = 'medium';
+        else if (L.action === 'walk_in' || L.action === 'walk_out' || L.action === 'jump' || L.action === 'cheer' || L.action === 'bow') shot = 'wide';
+        else if (strong && len > 3.5) shot = 'dolly';
+        else if (strong) shot = 'close';
+        else if (i % 5 === 4) shot = this.performers.size > 2 ? 'wide' : 'two';
+        else if (prevSpeaker && prevSpeaker !== L.char && listener) shot = i % 2 ? 'ots' : 'close';
+        else shot = len > 5 ? 'orbit' : 'medium';
+      }
+      e.shotType = shot;
+      prevSpeaker = L.char;
+    });
+  }
+
+  pickListener(speaker, prev) {
+    if (prev && prev !== speaker && this.performers.has(prev)) return prev;
+    const sp = this.performers.get(speaker);
+    if (!sp) return null;
+    let best = null, bd = 1e9;
+    for (const [id, p] of this.performers) if (id !== speaker) { const d = p.home.distanceTo(sp.home); if (d < bd) { bd = d; best = id; } }
+    return best;
+  }
+
+  // ---------- التشغيل ----------
+  seek(t) {
+    this.idle = 0;
+    this.time = Math.max(0, Math.min(t, this.duration));
+    // إعادة بناء الحالة: أوضاع البداية + تطبيق الأحداث حتى الوقت المطلوب
+    this.resetPose();
+    this.applied = new Set();
+    this.applyEvents(this.time, true);
+  }
+
+  applyEvents(t, silent) {
+    for (const e of this.timeline) {
+      if (this.applied.has(e) || t < e.walkStart) continue;
+      this.applied.add(e);
+      const p = this.performers.get(e.line.char);
+      if (!p) continue;
+      p.setEmotion(e.line.emotion);
+      const act = e.line.action;
+      if (act === 'walk_in') {
+        const side = p.home.x >= 0 ? 1 : -1;
+        p.root.position.set(p.home.x + side * 4.5, 0, p.home.z + 0.6);
+        p.walkTo(p.home, e.walkStart, 1.8, p.homeYaw);
+      } else if (act === 'walk_out') {
+        const side = p.home.x >= 0 ? 1 : -1;
+        const end = Math.max(e.start + 0.8, e.end - 0.2);
+        p.walkTo(V3(p.home.x + side * 6, 0, p.home.z + 0.4), end, 2.4);
+      } else if (act !== 'none') {
+        p.playAction(act, e.start, Math.max(1.6, Math.min(e.end - e.start + 0.3, act === 'nod' || act === 'shake' || act === 'jump' ? 1.6 : 6)));
+      }
+      const env = e.media.env;
+      const start = e.start;
+      p.speak(e.media.track, e.start, e.end - e.start, env ? () => envAt(env, this.time - start) : null);
+      if (!silent && this.onLineStart) this.onLineStart(e, t - e.start);
+    }
+  }
+
+  current() { return this.timeline.find((e) => this.time >= e.walkStart && this.time < e.end + (e.line.pause ?? 0.35)) || null; }
+
+  update(dt, realDt = dt) {
+    if (!this.playing) this.idle = (this.idle || 0) + realDt;
+    if (this.playing) {
+      this.time += dt;
+      if (this.time >= this.duration) { this.time = this.duration; this.playing = false; this.onEnd && this.onEnd(); }
+      this.applyEvents(this.time, false);
+    }
+    const t = this.time;
+    const cur = this.current();
+    // النظرات: الجميع ينظر للمتكلم، والمتكلم ينظر لمستمعه
+    const speakerId = cur ? cur.line.char : null;
+    const camPos = this.stage.camera.position;
+    for (const [id, p] of this.performers) {
+      let target = null;
+      if (speakerId && id !== speakerId) target = this.performers.get(speakerId)?.headWorld();
+      else if (speakerId && cur.listener) target = this.performers.get(cur.listener)?.headWorld();
+      // أحياناً ينظر المتكلم للكاميرا في اللقطات القريبة جداً
+      if (id === speakerId && cur && cur.shotType === 'extreme') target = camPos.clone();
+      p.lookTarget = target || V3(p.root.position.x * 0.3, 1.3, 4);
+      p.update(t + (this.idle || 0), Math.min(realDt, 0.05) || 1 / 60);
+      if (this.onLine && cur !== this.lastCur) { this.lastCur = cur; this.onLine(cur); }
+    }
+    this.updateCamera(t, cur);
+  }
+
+  // ---------- الكاميرا ----------
+  shotPose(type, e, k) {
+    const sp = this.performers.get(e.line.char);
+    if (!sp) return this.widePose();
+    const head = sp.headWorld();
+    const eye = head.clone().add(V3(0, -0.02, 0));
+    const ls = e.listener ? this.performers.get(e.listener) : null;
+    const lHead = ls ? ls.headWorld() : head.clone().add(V3(1, 0, 0));
+    // اتجاه الكاميرا: أمام المتكلم مع ميل نحو جهة الجمهور (+z) — قاعدة 180 درجة
+    const yaw = sp.root.rotation.y + sp.head.y * 0.6;
+    const face = V3(Math.sin(yaw), 0, Math.cos(yaw));
+    const toAudience = face.clone().multiplyScalar(0.7).add(V3(0, 0, 0.8)).normalize();
+    const scale = sp.rig.scale;
+    const out = (dist, h, tgtY = 0, fov = 32, dir = toAudience) => ({ pos: eye.clone().add(dir.clone().multiplyScalar(dist)).add(V3(0, h, 0)), target: eye.clone().add(V3(0, tgtY, 0)), fov });
+    switch (type) {
+      case 'extreme': return out(0.55 * scale + 0.1, 0.0, 0, 28);
+      case 'close': return out(0.95 * scale + 0.15, 0.03, -0.05, 30);
+      case 'medium': return out(1.9 * scale + 0.3, 0.05, -0.25 * scale, 33);
+      case 'low': { const p = out(1.7 * scale + 0.3, -0.75 * scale, -0.05, 34); return p; }
+      case 'high': return out(2.0 * scale + 0.3, 1.1, -0.3, 34);
+      case 'dolly': return out(THREE.MathUtils.lerp(2.3, 0.85, smooth(k)) * scale + 0.15, 0.04, THREE.MathUtils.lerp(-0.3, -0.04, smooth(k)), THREE.MathUtils.lerp(34, 29, k));
+      case 'orbit': {
+        const a = (k - 0.5) * 0.9;
+        const d = toAudience.clone().applyAxisAngle(V3(0, 1, 0), a);
+        return out(1.5 * scale + 0.25, 0.08, -0.12, 31, d);
+      }
+      case 'ots': {
+        // من خلف كتف المستمع نحو المتكلم
+        const dir = head.clone().sub(lHead).setY(0).normalize();
+        const side = V3(-dir.z, 0, dir.x);
+        if (side.z < 0) side.negate();
+        const pos = lHead.clone().add(dir.clone().multiplyScalar(-0.55)).add(side.multiplyScalar(0.32)).add(V3(0, 0.08, 0));
+        return { pos, target: eye.clone().add(V3(0, -0.04, 0)), fov: 30 };
+      }
+      case 'two': {
+        const mid = head.clone().add(lHead).multiplyScalar(0.5);
+        const sep = head.distanceTo(lHead);
+        return { pos: mid.clone().add(V3(0, 0.05, 1.6 + sep * 1.1)), target: mid.clone().add(V3(0, -0.2, 0)), fov: 34 };
+      }
+      case 'wide': default: return this.widePose();
+    }
+  }
+
+  widePose() {
+    let minX = -1, maxX = 1, maxH = 1.7;
+    for (const p of this.performers.values()) { minX = Math.min(minX, p.root.position.x); maxX = Math.max(maxX, p.root.position.x); maxH = Math.max(maxH, p.rig.headHeight); }
+    const cx = (minX + maxX) / 2, w = maxX - minX + 1.6;
+    const dist = Math.max(3.6, w * 1.55);
+    return { pos: V3(cx, maxH * 0.75 + 0.25, dist), target: V3(cx, maxH * 0.55, 0), fov: 35 };
+  }
+
+  updateCamera(t, cur) {
+    const cam = this.stage.camera;
+    if (this.manualCamera) { const sp = cur && this.performers.get(cur.line.char); this.camState.focus = sp ? sp.headWorld().distanceTo(cam.position) : 4; this.camShot = null; return; }
+    let pose, focusTarget;
+    if (this.freeCam) {
+      pose = this.freeCam;
+    } else if (!cur || t < INTRO) {
+      // لقطة تأسيسية: اقتراب بطيء من بعيد
+      const w = this.widePose();
+      const k = smooth(Math.min(1, t / (INTRO + 1)));
+      pose = { pos: w.pos.clone().add(V3(1.2 * (1 - k), 0.8 * (1 - k), 2.5 * (1 - k))), target: w.target, fov: w.fov };
+    } else {
+      const k = Math.min(1, (t - cur.start) / Math.max(0.5, cur.end - cur.start));
+      pose = this.shotPose(cur.shotType, cur, k);
+      focusTarget = this.performers.get(cur.line.char)?.headWorld();
+    }
+    // قطع حاد عند تغيّر اللقطة (أسلوب المونتاج السينمائي) مع حركة ناعمة داخل اللقطة
+    const cut = cur !== this.camShot;
+    this.camShot = cur;
+    const s = this.camState;
+    if (cut || this.forceCut) { s.pos.copy(pose.pos); s.target.copy(pose.target); s.fov = pose.fov; this.forceCut = false; }
+    else {
+      const a = 0.08;
+      s.pos.lerp(pose.pos, a); s.target.lerp(pose.target, a); s.fov += (pose.fov - s.fov) * a;
+    }
+    // اهتزاز يدوي خفيف
+    const hx = Math.sin(t * 0.9) * 0.006 + Math.sin(t * 2.3) * 0.003, hy = Math.sin(t * 1.1 + 1) * 0.005;
+    cam.position.copy(s.pos).add(V3(hx, hy, 0));
+    cam.fov = s.fov; cam.updateProjectionMatrix();
+    cam.lookAt(s.target.clone().add(V3(hx * 0.5, hy * 0.5, 0)));
+    s.focus = (focusTarget || s.target).distanceTo(cam.position);
+  }
+
+  play() { this.playing = true; }
+  pause() { this.playing = false; }
+}

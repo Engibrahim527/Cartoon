@@ -1,0 +1,67 @@
+// تسجيل الفيلم: نركّب الصورة (مع الترجمة وعنوان المشهد) على لوحة ثنائية الأبعاد ونسجّلها مع الصوت.
+import { recordStream } from '../audio/voice.js';
+
+export class Recorder {
+  constructor(sourceCanvas, w, h) {
+    this.src = sourceCanvas;
+    this.out = document.createElement('canvas');
+    this.out.width = w; this.out.height = h;
+    this.ctx = this.out.getContext('2d');
+    this.subtitle = null; this.title = null; this.titleAlpha = 0; this.fade = 0;
+  }
+  start() {
+    const video = this.out.captureStream(30);
+    const audio = recordStream().getAudioTracks();
+    const stream = new MediaStream([...video.getVideoTracks(), ...audio]);
+    const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+    this.mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || 'video/webm';
+    this.rec = new MediaRecorder(stream, { mimeType: this.mime, videoBitsPerSecond: this.out.height >= 1080 ? 16e6 : 8e6 });
+    this.chunks = [];
+    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
+    this.rec.start(500);
+  }
+  frame() {
+    const { ctx, out } = this;
+    const W = out.width, H = out.height;
+    ctx.drawImage(this.src, 0, 0, W, H);
+    if (this.title && this.titleAlpha > 0.01) {
+      ctx.save(); ctx.globalAlpha = this.titleAlpha; ctx.direction = 'rtl'; ctx.textAlign = 'center';
+      ctx.font = `700 ${Math.round(H * 0.055)}px Amiri, serif`; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 20;
+      ctx.fillText(this.title, W / 2, H * 0.18); ctx.restore();
+    }
+    if (this.subtitle) {
+      ctx.save(); ctx.direction = 'rtl'; ctx.textAlign = 'center';
+      const fs = Math.round(H * 0.036);
+      ctx.font = `700 ${fs}px Cairo, sans-serif`;
+      const lines = wrap(ctx, this.subtitle, W * 0.8);
+      lines.forEach((l, i) => {
+        const y = H * 0.9 - (lines.length - 1 - i) * fs * 1.35;
+        ctx.lineWidth = fs * 0.18; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineJoin = 'round';
+        ctx.strokeText(l, W / 2, y); ctx.fillStyle = '#fff'; ctx.fillText(l, W / 2, y);
+      });
+      ctx.restore();
+    }
+    if (this.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${this.fade})`; ctx.fillRect(0, 0, W, H); }
+  }
+  stop() {
+    return new Promise((res) => {
+      this.rec.onstop = () => res(new Blob(this.chunks, { type: this.mime.split(';')[0] }));
+      this.rec.stop();
+    });
+  }
+}
+
+function wrap(ctx, text, max) {
+  const words = text.split(/\s+/), lines = [];
+  let cur = '';
+  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > max && cur) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur);
+  return lines.slice(-3);
+}
+
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}

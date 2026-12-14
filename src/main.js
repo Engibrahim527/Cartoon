@@ -1,0 +1,629 @@
+// استوديو حكايا — الواجهة الرئيسية
+import '@fontsource/cairo/400.css';
+import '@fontsource/cairo/700.css';
+import '@fontsource/cairo/800.css';
+import '@fontsource/amiri/700.css';
+import './styles.css';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { Stage } from './engine/stage.js';
+import { Director } from './engine/director.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, label } from './data/constants.js';
+import { PRESET_CHARACTERS } from './data/characters.js';
+import {
+  loadProject, saveProject, sampleProject, newScene, newLine, uid,
+  loadCustomCharacters, saveCustomCharacters, allCharacters, parseScreenplay, screenplayText,
+} from './data/project.js';
+import { loadJSON, saveJSON, idbSet } from './data/storage.js';
+import { prepareLine, playBuffer, stopAllAudio, speakBrowser, audioCtx, hasBrowserArabic } from './audio/voice.js';
+import { h, $, select, openModal, toast } from './ui/dom.js';
+import { portrait } from './ui/portraits.js';
+import { openCharacterEditor } from './ui/characterEditor.js';
+import { Recorder, download } from './export/recorder.js';
+import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
+
+// ---------------- الحالة ----------------
+const settings = { elevenKey: '', elevenModel: 'eleven_multilingual_v2', browserVoice: true, quality: 'high', cinemaBars: true, subtitles: true, exportRes: 1080, ...loadJSON('hakaya.settings', {}) };
+let project = loadProject();
+let characters = allCharacters();
+let sceneIdx = 0;
+let mediaCache = new Map();
+let loadedKey = null; // مفتاح المشهد المحمّل (ديكور + طاقم)
+let timelineDirty = true;
+let libFilter = '';
+let sequence = null; // تشغيل عدة مشاهد متتالية
+let recorder = null;
+let stopAt = null;
+let offline = false; // أثناء التصدير إطاراً بإطار تتوقف الحلقة الحية
+const timers = new Set();
+
+const stage = new Stage($('#stage'));
+const director = new Director(stage);
+const controls = new OrbitControls(stage.camera, stage.canvas);
+controls.enabled = false;
+controls.enableDamping = true;
+stage.setQuality(settings.quality);
+stage.cinemaBars = settings.cinemaBars;
+
+const scene = () => project.scenes[sceneIdx];
+const charById = (id) => characters.find((c) => c.id === id);
+const persist = () => { saveProject(project); };
+const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+// ---------------- تحميل المشهد والخط الزمني ----------------
+function ensureSceneLoaded(force = false) {
+  const sc = scene();
+  const key = JSON.stringify([sc.id, sc.set, sc.cast, sc.cast.map((id) => charById(id))]);
+  if (force || key !== loadedKey) {
+    director.loadScene(sc, characters);
+    loadedKey = key;
+    timelineDirty = true;
+    if (!director.manualCamera) director.forceCut = true;
+  }
+}
+
+async function prepareTimeline({ generate = false } = {}) {
+  ensureSceneLoaded();
+  const sc = scene();
+  const media = [];
+  for (const line of sc.lines) {
+    const ch = charById(line.char) || PRESET_CHARACTERS[0];
+    const k = mediaKey(line, ch);
+    let m = mediaCache.get(k);
+    if (!m || (generate && m.mode === 'browser' && ch.voice?.eleven)) {
+      try { m = await prepareLine(line, ch, settings, { generate }); }
+      catch (e) { toast('⚠ ' + e.message, 6000); m = await prepareLine(line, ch, { ...settings, elevenKey: '' }); }
+      mediaCache.set(k, m);
+    }
+    line._mode = m.mode;
+    media.push(m);
+  }
+  director.buildTimeline(media);
+  timelineDirty = false;
+  renderLineBadges();
+}
+
+// ---------------- التشغيل ----------------
+let clock = null; // {ctxStart, t0}
+async function play(from = director.time) {
+  audioCtx().resume();
+  if (timelineDirty) { busy('جارٍ تجهيز المشهد…'); await prepareTimeline(); busy(false); }
+  if (from >= director.duration - 0.05) from = 0;
+  stopAudio();
+  director.seek(from);
+  director.playing = true;
+  clock = { ctxStart: audioCtx().currentTime, t0: from };
+  for (const e of director.timeline) {
+    const m = e.media;
+    if (m.buffer && e.end > from) playBuffer(m.buffer, Math.max(0, e.start - from), Math.max(0, from - e.start));
+  }
+  $('#btnToggle').textContent = '❚❚';
+}
+function pause() {
+  director.playing = false; clock = null; stopAudio(); stopAt = null;
+  $('#btnToggle').textContent = '▶';
+}
+function stop() { pause(); sequence = null; director.seek(0); updateTransport(); }
+function stopAudio() { stopAllAudio(); for (const t of timers) clearTimeout(t); timers.clear(); }
+
+director.onLineStart = (e) => {
+  if (e.media.mode !== 'browser' || !director.playing) return;
+  const delay = Math.max(0, e.start - director.time);
+  const t = setTimeout(() => { timers.delete(t); if (director.playing) speakBrowser(e.line.text, charById(e.line.char)?.voice || {}, e.line.emotion); }, delay * 1000);
+  timers.add(t);
+};
+director.onEnd = () => { clock = null; $('#btnToggle').textContent = '▶'; if (sequence) nextInSequence(); };
+
+// تشغيل مشاهد متتالية (الفيلم كاملاً) مع تسجيل اختياري
+async function runSequence(indices, rec = null) {
+  sequence = { indices, pos: 0, rec };
+  await startSequenceScene();
+}
+async function startSequenceScene() {
+  const sq = sequence;
+  sceneIdx = sq.indices[sq.pos];
+  renderAll();
+  ensureSceneLoaded(true);
+  busy(`جارٍ تجهيز «${scene().name}»…`);
+  await prepareTimeline();
+  busy(false);
+  if (sequence !== sq) return;
+  await play(0);
+}
+function nextInSequence() {
+  const sq = sequence;
+  sq.pos++;
+  if (sq.pos >= sq.indices.length) { sequence = null; if (sq.rec) finishRecording(); return; }
+  fadeOut = 1;
+  setTimeout(() => sequence === sq && startSequenceScene(), 350);
+}
+
+// ---------------- الحلقة الرئيسية ----------------
+let last = performance.now();
+let fadeOut = 0;
+function loop(now) {
+  if (offline) { last = now; requestAnimationFrame(loop); return; }
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (director.playing && clock) {
+    // الزمن مأخوذ من ساعة الصوت لضمان تزامن الشفاه مع الصوت
+    const target = clock.t0 + (audioCtx().currentTime - clock.ctxStart);
+    director.update(Math.max(0, target - director.time), dt);
+    if (stopAt !== null && director.time >= stopAt) pause();
+  } else director.update(0, dt); // الشخصيات تتنفس وترمش حتى في وضع الإيقاف
+  if (controls.enabled) controls.update();
+  stage.render(director.time + (director.idle || 0), stage.quality === 'high' ? director.camState.focus : 0);
+  updateOverlay();
+  if (recorder) {
+    recorder.fade = fadeOut > 0 ? fadeOut : director.time < 0.6 ? 1 - director.time / 0.6 : 0;
+    fadeOut = Math.max(0, fadeOut - dt * 2.5);
+    recorder.frame();
+    const p = $('#recProgress'); if (p && sequence) p.style.width = `${((sequence.pos + director.time / director.duration) / sequence.indices.length) * 100}%`;
+  }
+  updateTransport();
+  requestAnimationFrame(loop);
+}
+
+function updateOverlay() {
+  const t = director.time;
+  const cur = director.timeline.find((e) => t >= e.start - 0.05 && t <= e.end + 0.3);
+  const sub = $('#subtitle');
+  const text = cur && settings.subtitles ? cur.line.text : '';
+  const who = cur ? charById(cur.line.char)?.name || '' : '';
+  if (sub.dataset.v !== text) {
+    sub.dataset.v = text; sub.textContent = '';
+    if (text) sub.append(h('span', { class: 'who' }, who + ':'), text);
+  }
+  const titleOn = director.timeline.length && t < 2.0 && (director.playing || recorder);
+  $('#sceneTitle').textContent = scene().name;
+  $('#sceneTitle').classList.toggle('show', !!titleOn);
+  if (recorder) {
+    recorder.subtitle = text ? `${who}: ${text}` : null;
+    recorder.title = scene().name;
+    recorder.titleAlpha = t < 2.0 ? Math.min(1, t / 0.5, (2.0 - t) / 0.5) : 0;
+  }
+  document.querySelectorAll('.line').forEach((el) => el.classList.toggle('playing', !!cur && el.dataset.id === cur.line.id));
+  const info = $('#lineInfo');
+  const msg = cur ? `🎬 ${label(SHOTS, cur.shotType)} · ${who} · ${label(EMOTIONS, cur.line.emotion)}${cur.line.action !== 'none' ? ' · ' + label(ACTIONS, cur.line.action) : ''}` : director.playing ? '🎬 لقطة تأسيسية' : 'اضغط ▶ لتشغيل المشهد، أو اختر سطراً لمعاينته.';
+  if (info.textContent !== msg) info.textContent = msg;
+}
+function updateTransport() {
+  const d = director.duration || 0;
+  const s = $('#scrub');
+  if (document.activeElement !== s) s.value = d ? Math.round((director.time / d) * 1000) : 0;
+  const lbl = `${fmt(director.time)} / ${fmt(d)}`;
+  if ($('#timeLabel').textContent !== lbl) $('#timeLabel').textContent = lbl;
+}
+function busy(msg) {
+  const b = $('#busy');
+  if (!msg) return b.classList.add('hidden');
+  b.classList.remove('hidden'); $('span', b).textContent = msg;
+}
+
+// ---------------- لوحة المشاهد ----------------
+function renderScenes() {
+  const root = $('#tab-scenes');
+  root.innerHTML = '';
+  project.scenes.forEach((sc, i) => {
+    root.append(h('div', { class: 'scene-item' + (i === sceneIdx ? ' active' : ''), onclick: () => selectScene(i) },
+      h('div', { class: 'name' }, h('span', {}, sc.name), h('span', { class: 'meta' }, `${sc.lines.length} سطر`)),
+      h('div', { class: 'meta' }, `${label(SETS, sc.set)} · ${sc.cast.length} شخصيات`)));
+  });
+  root.append(h('button', { class: 'btn wide', onclick: addScene }, '＋ مشهد جديد'));
+
+  const sc = scene();
+  root.append(
+    h('div', { class: 'section-title' }, 'إعدادات المشهد الحالي'),
+    h('label', { class: 'field' }, 'اسم المشهد', h('input', { value: sc.name, onchange: (e) => { sc.name = e.target.value; persist(); renderScenes(); } })),
+    h('label', { class: 'field' }, 'الديكور', select(SETS, sc.set, (v) => { sc.set = v; persist(); ensureSceneLoaded(); renderScenes(); })),
+    h('div', { class: 'section-title' }, 'طاقم المشهد'),
+    h('div', { class: 'cast' }, sc.cast.map((id, i) => {
+      const c = charById(id); if (!c) return null;
+      return h('span', { class: 'cast-chip' }, h('img', { src: portrait(c), alt: '' }), c.name,
+        h('button', { title: 'تحريك يميناً', onclick: () => moveCast(i, -1) }, '→'),
+        h('button', { title: 'تحريك يساراً', onclick: () => moveCast(i, 1) }, '←'),
+        h('button', { title: 'إزالة', onclick: () => { sc.cast.splice(i, 1); persist(); ensureSceneLoaded(); renderAll(); } }, '✕'));
+    })),
+    h('div', { class: 'help' }, 'أضف شخصيات من تبويب «الشخصيات». ترتيب الطاقم هنا هو ترتيب وقوفهم على المسرح.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn small', onclick: duplicateScene }, '⎘ نسخ المشهد'),
+      project.scenes.length > 1 ? h('button', { class: 'btn small danger', onclick: deleteScene }, '🗑 حذف المشهد') : null,
+      h('button', { class: 'btn small', disabled: sceneIdx === 0, onclick: () => moveScene(-1) }, '▲'),
+      h('button', { class: 'btn small', disabled: sceneIdx === project.scenes.length - 1, onclick: () => moveScene(1) }, '▼')),
+  );
+}
+function moveCast(i, d) {
+  const c = scene().cast, j = i + d;
+  if (j < 0 || j >= c.length) return;
+  [c[i], c[j]] = [c[j], c[i]]; persist(); ensureSceneLoaded(); renderScenes();
+}
+function selectScene(i) { pause(); sceneIdx = i; ensureSceneLoaded(); director.seek(0); renderAll(); }
+function addScene() {
+  const prev = scene();
+  project.scenes.push(newScene(`المشهد ${project.scenes.length + 1}`, prev?.set || 'majlis', [...(prev?.cast || [])]));
+  persist(); selectScene(project.scenes.length - 1);
+}
+function duplicateScene() {
+  const c = structuredClone(scene()); c.id = uid(); c.name += ' (نسخة)'; c.lines.forEach((l) => (l.id = uid()));
+  project.scenes.splice(sceneIdx + 1, 0, c); persist(); selectScene(sceneIdx + 1);
+}
+function deleteScene() {
+  if (!confirm(`حذف «${scene().name}» نهائياً؟`)) return;
+  project.scenes.splice(sceneIdx, 1); persist(); selectScene(Math.max(0, sceneIdx - 1));
+}
+function moveScene(d) {
+  const s = project.scenes, j = sceneIdx + d;
+  [s[sceneIdx], s[j]] = [s[j], s[sceneIdx]]; sceneIdx = j; persist(); renderScenes();
+}
+
+// ---------------- مكتبة الشخصيات ----------------
+function renderLibrary() {
+  const root = $('#tab-library');
+  root.innerHTML = '';
+  $('#charCount').textContent = characters.length;
+  const search = h('input', { class: 'search', placeholder: '🔍 ابحث عن شخصية…', value: libFilter, oninput: (e) => { libFilter = e.target.value; fillGrid(); } });
+  const grid = h('div', { class: 'lib-grid' });
+  root.append(search, h('button', { class: 'btn wide', style: 'margin:0 0 10px', onclick: createCharacter }, '＋ شخصية جديدة'), grid);
+  const fillGrid = () => {
+    grid.innerHTML = '';
+    const sc = scene();
+    const list = characters.filter((c) => !libFilter || (c.name + c.bio).includes(libFilter));
+    let i = 0;
+    for (const c of list) {
+      const img = h('img', { alt: c.name });
+      const inScene = sc.cast.includes(c.id);
+      grid.append(h('div', { class: 'char-card' },
+        img, inScene ? h('span', { class: 'in-scene' }, 'في المشهد') : null,
+        h('div', { class: 'nm' }, c.name), h('div', { class: 'bio' }, c.bio || ''),
+        h('div', { class: 'acts' },
+          h('button', { class: 'btn small', onclick: () => toggleCast(c.id) }, inScene ? '− إخراج' : '＋ للمشهد'),
+          h('button', { class: 'btn small', onclick: () => editCharacter(c) }, '✎ تعديل'))));
+      // رسم الصور تدريجياً حتى لا تتجمد الواجهة
+      setTimeout(() => { img.src = portrait(c); }, 30 * i++);
+    }
+  };
+  fillGrid();
+}
+function toggleCast(id) {
+  const c = scene().cast;
+  const i = c.indexOf(id);
+  if (i >= 0) c.splice(i, 1);
+  else { if (c.length >= 8) return toast('الحد الأقصى 8 شخصيات في المشهد الواحد'); c.push(id); }
+  persist(); ensureSceneLoaded(); renderAll();
+}
+function editCharacter(c) {
+  const custom = loadCustomCharacters();
+  const isPreset = PRESET_CHARACTERS.some((p) => p.id === c.id);
+  const isCustom = custom.some((x) => x.id === c.id) ? (isPreset ? 'override' : 'custom') : false;
+  openCharacterEditor(c, {
+    settings, isCustom,
+    onSave: (def) => {
+      const list = loadCustomCharacters().filter((x) => x.id !== def.id);
+      list.push(def); saveCustomCharacters(list);
+      characters = allCharacters(); mediaCache.clear(); ensureSceneLoaded(true); renderAll();
+    },
+    onDelete: (id) => {
+      saveCustomCharacters(loadCustomCharacters().filter((x) => x.id !== id));
+      characters = allCharacters();
+      if (!charById(id)) project.scenes.forEach((s) => (s.cast = s.cast.filter((x) => x !== id)));
+      persist(); ensureSceneLoaded(true); renderAll();
+    },
+  });
+}
+function createCharacter() {
+  editCharacter({ ...structuredClone(PRESET_CHARACTERS[Math.floor(Math.random() * PRESET_CHARACTERS.length)]), id: 'c_' + uid(), name: 'شخصية جديدة', bio: '' });
+}
+
+// ---------------- محرر الحوار ----------------
+function renderLines() {
+  const root = $('#lines');
+  root.innerHTML = '';
+  const sc = scene();
+  if (!sc.lines.length) root.append(h('div', { class: 'help', style: 'padding:20px;text-align:center' }, 'لا توجد أسطر بعد. أضف سطراً، أو اضغط «✍ كتابة كنص» لكتابة الحوار كاملاً دفعة واحدة.'));
+  const castChars = () => {
+    const ids = new Set([...sc.cast, ...sc.lines.map((l) => l.char)]);
+    return [...ids].map(charById).filter(Boolean).map((c) => ({ id: c.id, label: c.name }));
+  };
+  sc.lines.forEach((line, i) => {
+    const c = charById(line.char);
+    const change = (k) => (v) => { line[k] = v; persist(); timelineDirty = true; if (k === 'char') { if (!sc.cast.includes(v)) { sc.cast.push(v); ensureSceneLoaded(); renderScenes(); } renderLines(); } };
+    const fileIn = h('input', { type: 'file', accept: 'audio/*', class: 'hidden', onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const key = 'upload:' + uid();
+      await idbSet(key, await f.arrayBuffer());
+      line.audioKey = key; persist(); timelineDirty = true; renderLines(); toast('تم إرفاق التسجيل الصوتي بالسطر');
+    } });
+    root.append(h('div', { class: 'line', 'data-id': line.id },
+      h('div', {}, c ? h('img', { class: 'av', src: portrait(c), alt: '' }) : h('div', { class: 'av' }), h('div', { class: 'num' }, i + 1)),
+      h('div', {},
+        h('div', { class: 'controls' },
+          select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
+          select(EMOTIONS, line.emotion, change('emotion'), { title: 'الانفعال' }),
+          select(ACTIONS, line.action, change('action'), { title: 'الحركة' }),
+          select(SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
+        h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),
+        h('div', { class: 'tools' },
+          h('button', { title: 'معاينة هذا السطر', onclick: () => previewLine(i) }, '▶ معاينة'),
+          h('button', { title: 'إرفاق تسجيل صوتي خاص', onclick: () => fileIn.click() }, '🎤 تسجيلي'),
+          line.audioKey ? h('button', { title: 'إزالة التسجيل', onclick: () => { delete line.audioKey; persist(); timelineDirty = true; renderLines(); } }, '✕ التسجيل') : null,
+          h('button', { title: 'نقل للأعلى', disabled: i === 0, onclick: () => moveLine(i, -1) }, '▲'),
+          h('button', { title: 'نقل للأسفل', disabled: i === sc.lines.length - 1, onclick: () => moveLine(i, 1) }, '▼'),
+          h('button', { title: 'إدراج سطر بعده', onclick: () => addLine(i + 1) }, '＋'),
+          h('button', { title: 'حذف', onclick: () => { sc.lines.splice(i, 1); persist(); timelineDirty = true; renderLines(); renderScenes(); } }, '🗑'),
+          h('span', { class: 'badge', 'data-badge': line.id }, ''),
+          fileIn)),
+    ));
+  });
+  renderLineBadges();
+}
+function renderLineBadges() {
+  for (const line of scene().lines) {
+    const b = document.querySelector(`[data-badge="${line.id}"]`);
+    if (!b) continue;
+    const m = line.audioKey ? 'upload' : line._mode;
+    b.textContent = { upload: '🎤 تسجيل', eleven: '🔊 ElevenLabs', browser: '🗣 صوت المتصفح', silent: '🔇 بلا صوت' }[m] || '…';
+    b.classList.toggle('ok', m === 'upload' || m === 'eleven');
+  }
+}
+function moveLine(i, d) { const l = scene().lines; [l[i], l[i + d]] = [l[i + d], l[i]]; persist(); timelineDirty = true; renderLines(); }
+function addLine(at) {
+  const sc = scene();
+  const prev = sc.lines[at - 1];
+  // المتكلم التالي تلقائياً: شخص غير المتكلم السابق
+  const next = sc.cast.find((id) => id !== prev?.char) || sc.cast[0] || characters[0].id;
+  if (!sc.cast.includes(next)) sc.cast.push(next);
+  sc.lines.splice(at ?? sc.lines.length, 0, newLine(next, ''));
+  persist(); timelineDirty = true; ensureSceneLoaded(); renderLines(); renderScenes();
+  setTimeout(() => { const ta = document.querySelectorAll('.line textarea')[at ?? sc.lines.length - 1]; ta && ta.focus(); }, 0);
+}
+async function previewLine(i) {
+  if (timelineDirty) { busy('جارٍ التجهيز…'); await prepareTimeline(); busy(false); }
+  const e = director.timeline[i];
+  if (!e) return;
+  await play(Math.max(0, e.walkStart - 0.3));
+  stopAt = e.end + 0.4;
+}
+
+// ---------------- السيناريو النصي ----------------
+function openScreenplay() {
+  const sc = scene();
+  const ta = h('textarea', { class: 'big', dir: 'rtl' }, screenplayText(sc, characters));
+  const names = characters.map((c) => c.name).join('، ');
+  const apply = (append) => {
+    const { lines, unknown } = parseScreenplay(ta.value, characters);
+    if (!lines.length) return toast('لم أجد أسطراً بالصيغة المطلوبة');
+    if (append) sc.lines.push(...lines); else sc.lines = lines;
+    for (const l of lines) if (!sc.cast.includes(l.char)) sc.cast.push(l.char);
+    persist(); timelineDirty = true; ensureSceneLoaded(); renderAll(); close();
+    toast(`تمت إضافة ${lines.length} سطر${unknown.length ? ` · أسماء غير معروفة: ${unknown.join('، ')}` : ''}`, 5000);
+  };
+  const close = openModal(h('div', {},
+    h('h2', {}, '✍ كتابة السيناريو كنص'),
+    h('div', { class: 'help' },
+      'اكتب كل سطر بالصيغة: ', h('code', {}, 'الاسم (انفعال، حركة، لقطة): النص'), h('br'),
+      'مثال: ', h('code', {}, 'سامي (سعيد، يلوّح): مرحباً يا جدي!'), ' — ', h('code', {}, 'ليلى (متفاجئ، يشير، لقطة قريبة): انظروا هناك!'), h('br'),
+      'الانفعالات: ', EMOTIONS.map((e) => e.label).join('، '), h('br'),
+      'الحركات: ', ACTIONS.filter((a) => a.id !== 'none').map((a) => a.label).join('، '), h('br'),
+      'الشخصيات المتاحة: ', names),
+    ta,
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: () => apply(false) }, 'استبدال حوار المشهد'),
+      h('button', { class: 'btn', onclick: () => apply(true) }, 'إضافة في النهاية'))), { wide: true });
+}
+
+// ---------------- توليد الأصوات ----------------
+async function generateAll() {
+  if (!settings.elevenKey) { toast('أضف مفتاح ElevenLabs من ⚙ الإعدادات أولاً'); return openSettings(); }
+  const missing = scene().lines.filter((l) => !charById(l.char)?.voice?.eleven).map((l) => charById(l.char)?.name);
+  if (missing.length) toast(`شخصيات بلا صوت ElevenLabs: ${[...new Set(missing)].join('، ')} — حدّده من محرر الشخصية`, 6000);
+  busy('جارٍ توليد الأصوات عبر ElevenLabs…');
+  try { await prepareTimeline({ generate: true }); toast('تم توليد الأصوات وحفظها على جهازك'); }
+  finally { busy(false); }
+}
+
+// ---------------- الإعدادات ----------------
+function openSettings() {
+  const s = structuredClone(settings);
+  const field = (lbl, el, help) => h('label', { class: 'field' }, lbl, el, help ? h('span', { class: 'help' }, help) : null);
+  const close = openModal(h('div', {},
+    h('h2', {}, '⚙ الإعدادات'),
+    h('div', { class: 'section-title' }, 'الأصوات'),
+    field('مفتاح ElevenLabs API', h('input', { type: 'password', value: s.elevenKey, placeholder: 'sk_…', oninput: (e) => (s.elevenKey = e.target.value.trim()) }),
+      'يُحفظ على جهازك فقط ويُرسل مباشرة إلى ElevenLabs. يمنح أصواتاً عربية احترافية وتزامن شفاه دقيقاً وإمكانية تسجيل الصوت في الفيديو المصدَّر.'),
+    field('نموذج الصوت', select([{ id: 'eleven_multilingual_v2', label: 'Multilingual v2 (ثابت وواضح)' }, { id: 'eleven_v3', label: 'Eleven v3 (أكثر تعبيراً عن المشاعر)' }], s.elevenModel, (v) => (s.elevenModel = v))),
+    field('صوت المتصفح الاحتياطي', select([{ id: 'on', label: 'مفعّل' }, { id: 'off', label: 'معطّل (صامت)' }], s.browserVoice ? 'on' : 'off', (v) => (s.browserVoice = v === 'on')),
+      hasBrowserArabic() ? 'متصفحك يدعم صوتاً عربياً.' : 'لم يُعثر على صوت عربي في متصفحك؛ جرّب Chrome أو Edge.'),
+    h('div', { class: 'section-title' }, 'الصورة'),
+    field('جودة العرض', select([{ id: 'high', label: 'سينمائية (عمق ميدان + ظلال)' }, { id: 'medium', label: 'متوسطة' }, { id: 'low', label: 'سريعة' }], s.quality, (v) => (s.quality = v))),
+    field('شرائط السينما', select([{ id: 'on', label: 'مفعّلة' }, { id: 'off', label: 'معطّلة' }], s.cinemaBars ? 'on' : 'off', (v) => (s.cinemaBars = v === 'on'))),
+    field('الترجمة على الشاشة', select([{ id: 'on', label: 'مفعّلة' }, { id: 'off', label: 'معطّلة' }], s.subtitles ? 'on' : 'off', (v) => (s.subtitles = v === 'on'))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => {
+      Object.assign(settings, s); saveJSON('hakaya.settings', settings);
+      stage.setQuality(settings.quality); stage.cinemaBars = settings.cinemaBars;
+      mediaCache.clear(); timelineDirty = true; close(); toast('تم حفظ الإعدادات');
+    } }, 'حفظ'))));
+}
+
+// ---------------- المشروع ----------------
+function openProjectMenu() {
+  const fileIn = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden', onchange: async (e) => {
+    try {
+      const data = JSON.parse(await e.target.files[0].text());
+      if (!data.scenes) throw new Error();
+      if (data.characters) { const list = loadCustomCharacters().filter((c) => !data.characters.some((d) => d.id === c.id)); saveCustomCharacters([...list, ...data.characters]); characters = allCharacters(); }
+      delete data.characters;
+      project = data; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); close(); toast('تم فتح المشروع');
+    } catch { toast('ملف غير صالح'); }
+  } });
+  const close = openModal(h('div', {},
+    h('h2', {}, '📁 المشروع'),
+    h('div', { class: 'help' }, 'يُحفظ مشروعك تلقائياً في هذا المتصفح. صدّره كملف لتحتفظ بنسخة أو تنقله لجهاز آخر.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: () => download(new Blob([JSON.stringify({ ...project, characters: loadCustomCharacters() }, null, 2)], { type: 'application/json' }), `${project.title || 'hakaya'}.json`) }, '⬇ حفظ المشروع كملف'),
+      h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
+      h('button', { class: 'btn', onclick: () => { if (!confirm('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).')) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); close(); } }, '✦ فيلم جديد'),
+      h('button', { class: 'btn', onclick: () => { if (!confirm('تحميل القصة التجريبية «كنز الجد»؟')) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); close(); } }, '📖 القصة التجريبية'),
+      fileIn)));
+}
+
+// ---------------- التصدير ----------------
+function openExport() {
+  let scope = 'all', res = settings.exportRes;
+  const browserLines = project.scenes.flatMap((s) => s.lines).filter((l) => !l.audioKey && !(settings.elevenKey && charById(l.char)?.voice?.eleven));
+  const close = openModal(h('div', {},
+    h('h2', {}, '⬇ تصدير الفيلم كفيديو'),
+    h('label', { class: 'field' }, 'ما الذي تريد تصديره؟', select([{ id: 'all', label: `الفيلم كاملاً (${project.scenes.length} مشاهد)` }, { id: 'scene', label: `المشهد الحالي فقط: ${scene().name}` }], scope, (v) => (scope = v))),
+    h('label', { class: 'field' }, 'الدقة', select([{ id: 1080, label: '1080p — Full HD' }, { id: 720, label: '720p — أسرع' }], res, (v) => (res = +v))),
+    browserLines.length ? h('div', { class: 'help', style: 'color:#f3c56c' }, `⚠ ${browserLines.length} سطر تستخدم صوت المتصفح، وهذا الصوت لا يمكن تسجيله داخل الفيديو. لصوت كامل في الفيديو: ولّد الأصوات عبر ElevenLabs أو أرفق تسجيلاتك (🎤).`) : null,
+    h('div', { class: 'help' }, offlineSupported()
+      ? 'يُصيَّر الفيلم إطاراً بإطار بمعدل 30 إطاراً في الثانية إلى ملف MP4، فيخرج سلساً ومتزامناً حتى على الأجهزة البطيئة. أبقِ الصفحة مفتوحة حتى ينتهي.'
+      : 'متصفحك لا يدعم التصدير إطاراً بإطار، لذلك سيُسجَّل الفيلم في الزمن الحقيقي (WebM). استخدم Chrome أو Edge لأفضل نتيجة.'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => { close(); offlineSupported() ? exportOffline(scope, res) : startRecording(scope, res); } }, '● بدء التصدير'))));
+}
+function startRecording(scope, res) {
+  settings.exportRes = res; saveJSON('hakaya.settings', settings);
+  pause();
+  const W = res === 720 ? 1280 : 1920, H = res === 720 ? 720 : 1080;
+  stage.resize(W, H);
+  recorder = new Recorder(stage.canvas, W, H);
+  recorder.start();
+  const stopBtn = h('button', { class: 'btn danger', onclick: () => { sequence = null; finishRecording(); } }, '■ إيقاف وحفظ ما سُجّل');
+  openModal(h('div', {}, h('h2', {}, '● جارٍ تسجيل الفيلم…'), h('div', { class: 'progress' }, h('div', { id: 'recProgress' })), h('div', { class: 'help' }, 'لا تغلق الصفحة.'), h('div', { class: 'actions' }, stopBtn)));
+  $('#modal').onclick = null; $('.modal-close').onclick = () => {};
+  runSequence(scope === 'all' ? project.scenes.map((_, i) => i) : [sceneIdx], recorder);
+}
+async function finishRecording() {
+  if (!recorder) return;
+  const rec = recorder; recorder = null;
+  pause();
+  const blob = await rec.stop();
+  fitCanvasCss();
+  $('#modal').classList.add('hidden');
+  const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+  download(blob, `${project.title || 'hakaya'}.${ext}`);
+  toast(`تم تصدير الفيلم (${(blob.size / 1e6).toFixed(1)} ميغابايت)`, 5000);
+}
+async function exportOffline(scope, res) {
+  settings.exportRes = res; saveJSON('hakaya.settings', settings);
+  pause(); sequence = null;
+  const indices = scope === 'all' ? project.scenes.map((_, i) => i) : [sceneIdx];
+  const W = res === 720 ? 1280 : 1920, H = res === 720 ? 720 : 1080, fps = 30;
+  let cancelled = false;
+  const bar = h('div');
+  const label = h('div', { class: 'help' }, 'جارٍ تجهيز المشاهد والأصوات…');
+  openModal(h('div', {}, h('h2', {}, '🎬 جارٍ تصيير الفيلم…'), h('div', { class: 'progress' }, bar), label,
+    h('div', { class: 'actions' }, h('button', { class: 'btn danger', onclick: () => { cancelled = true; } }, '■ إلغاء'))));
+  $('#modal').onclick = null; $('.modal-close').onclick = () => {};
+  const startIdx = sceneIdx;
+  offline = true;
+  try {
+    // ١) تجهيز كل المشاهد لمعرفة المدد وجمع الأصوات
+    const plan = [];
+    let total = 0;
+    const clips = [];
+    for (const idx of indices) {
+      sceneIdx = idx; ensureSceneLoaded(true); await prepareTimeline();
+      plan.push({ idx, offset: total, duration: director.duration, frames: Math.ceil(director.duration * fps) });
+      for (const e of director.timeline) if (e.media.buffer) clips.push({ at: total + e.start, buffer: e.media.buffer });
+      total += director.duration;
+    }
+    const audio = clips.length ? await mixAudio(clips, total) : null;
+    // ٢) التصيير إطاراً بإطار
+    stage.resize(W, H);
+    const comp = new Recorder(stage.canvas, W, H);
+    recorder = comp;
+    const totalFrames = plan.reduce((a, p) => a + p.frames, 0);
+    let cur = -1, base = 0;
+    const renderFrame = (i) => {
+      let k = 0; while (k < plan.length - 1 && i >= plan[k].frames + plan.slice(0, k).reduce((a, p) => a + p.frames, 0)) k++;
+      if (k !== cur) {
+        cur = k; base = plan.slice(0, k).reduce((a, p) => a + p.frames, 0);
+        sceneIdx = plan[k].idx; ensureSceneLoaded(true);
+        // الوسائط مخزّنة مسبقاً، فالبناء فوري
+        director.buildTimeline(project.scenes[sceneIdx].lines.map((l) => mediaFor(l)));
+        director.seek(0); director.playing = true; director.forceCut = true;
+        renderLines(); renderScenes();
+      }
+      const f = i - base;
+      director.update(f === 0 ? 0 : 1 / fps, 1 / fps);
+      const t = director.time, d = plan[k].duration;
+      stage.render(t, stage.quality === 'high' ? director.camState.focus : 0);
+      updateOverlay();
+      comp.fade = t < 0.6 ? 1 - t / 0.6 : t > d - 0.5 ? Math.min(1, (t - (d - 0.5)) / 0.5) : 0;
+      comp.frame();
+      return comp.out;
+    };
+    const { blob, video, audio: ac } = await encodeMovie({
+      W, H, fps, totalFrames, renderFrame, audio,
+      onProgress: (p) => { bar.style.width = `${p * 100}%`; label.textContent = `${Math.round(p * 100)}٪ · الإطار ${Math.round(p * totalFrames)} من ${totalFrames}`; },
+      isCancelled: () => cancelled,
+    });
+    if (!cancelled) {
+      download(blob, `${project.title || 'hakaya'}.mp4`);
+      toast(`تم تصدير الفيلم MP4 (${(blob.size / 1e6).toFixed(1)} ميغابايت · ${video}${ac ? ' + ' + ac : ''})`, 6000);
+    } else toast('أُلغي التصدير');
+  } catch (e) {
+    console.error(e); toast('⚠ فشل التصدير: ' + e.message, 7000);
+  } finally {
+    recorder = null; offline = false; director.playing = false;
+    $('#modal').classList.add('hidden');
+    sceneIdx = startIdx; fitCanvasCss(); ensureSceneLoaded(true); timelineDirty = true; renderAll();
+    prepareTimeline().then(() => director.seek(0));
+  }
+}
+function mediaFor(line) {
+  const ch = charById(line.char) || PRESET_CHARACTERS[0];
+  return mediaCache.get(mediaKey(line, ch));
+}
+const mediaKey = (line, ch) => JSON.stringify([line.text, line.emotion, line.audioKey || '', ch.voice, settings.elevenKey ? 1 : 0, settings.elevenModel, settings.browserVoice]);
+
+function fitCanvasCss() {
+  const f = $('#frame'), p = $('#viewport');
+  let w = p.clientWidth, hh = p.clientHeight;
+  if (w / hh > 16 / 9) w = hh * 16 / 9; else hh = w * 9 / 16;
+  f.style.width = Math.floor(w) + 'px'; f.style.height = Math.floor(hh) + 'px';
+  if (!recorder) stage.resize();
+}
+
+// ---------------- ربط الأزرار ----------------
+function renderAll() { renderScenes(); renderLibrary(); renderLines(); $('#projectTitle').value = project.title || ''; }
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.tab-body').forEach((x) => x.classList.toggle('hidden', x.id !== 'tab-' + b.dataset.tab));
+}));
+$('#projectTitle').addEventListener('input', (e) => { project.title = e.target.value; persist(); });
+$('#btnPlay').onclick = () => { sequence = null; play(0); };
+$('#btnPlayAll').onclick = () => runSequence(project.scenes.map((_, i) => i));
+$('#btnToggle').onclick = () => (director.playing ? pause() : play());
+$('#btnStop').onclick = stop;
+$('#btnExport').onclick = openExport;
+$('#btnSettings').onclick = openSettings;
+$('#btnProject').onclick = openProjectMenu;
+$('#btnScreenplay').onclick = openScreenplay;
+$('#btnGenAll').onclick = generateAll;
+$('#btnAddLine').onclick = () => addLine(scene().lines.length);
+$('#scrub').addEventListener('input', async (e) => {
+  if (timelineDirty) await prepareTimeline();
+  const t = (e.target.value / 1000) * director.duration;
+  const was = director.playing;
+  pause(); director.seek(t);
+  if (was) play(t);
+});
+$('#camMode').onchange = (e) => {
+  const free = e.target.value === 'free';
+  director.manualCamera = free; controls.enabled = free;
+  if (free) { const cur = director.camState; controls.target.copy(cur.target); toast('اسحب للدوران، والعجلة للتقريب، وزر الفأرة الأيمن للتحريك'); }
+};
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea, select')) return;
+  if (e.code === 'Space') { e.preventDefault(); director.playing ? pause() : play(); }
+});
+window.addEventListener('resize', () => !recorder && fitCanvasCss());
+
+// ---------------- البدء ----------------
+fitCanvasCss();
+renderAll();
+ensureSceneLoaded(true);
+prepareTimeline().then(() => director.seek(0));
+fitCanvasCss();
+requestAnimationFrame(loop);
+window.__hakaya = { director, stage, play, pause, get project() { return project; } };

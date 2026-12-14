@@ -1,0 +1,271 @@
+// "الممثل": يحرّك الشخصية — تنفّس، رمش، نظر، انفعالات، حركات، مشي، وحركة الشفاه.
+import * as THREE from 'three';
+
+const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+
+// قيم الوجه والقوام لكل انفعال
+// brow: ميل الحاجب (+ الطرف الداخلي للأعلى = قلق/حزن، - = غضب)، browUp: رفع الحاجب
+// lid: انفتاح الجفن (1 طبيعي)، smile: ابتسامة، jaw: فتح الفم الأساسي، lean: انحناء الجذع، headX: ميل الرأس
+const EMO = {
+  neutral: { brow: 0, browUp: 0, lid: 1, smile: 0.1, jaw: 0, lean: 0, headX: 0, headZ: 0, energy: 1 },
+  happy: { brow: 0.1, browUp: 0.25, lid: 0.85, smile: 0.9, jaw: 0.08, lean: -0.04, headX: -0.05, headZ: 0.06, energy: 1.25 },
+  laugh: { brow: 0.2, browUp: 0.35, lid: 0.45, smile: 1, jaw: 0.35, lean: -0.08, headX: -0.15, headZ: 0.08, energy: 1.6 },
+  sad: { brow: 0.75, browUp: 0.1, lid: 0.6, smile: -0.7, jaw: 0, lean: 0.12, headX: 0.22, headZ: -0.05, energy: 0.6 },
+  angry: { brow: -0.8, browUp: -0.25, lid: 0.7, smile: -0.5, jaw: 0.05, lean: 0.1, headX: 0.12, headZ: 0, energy: 1.3 },
+  surprised: { brow: 0.2, browUp: 0.85, lid: 1.3, smile: 0, jaw: 0.45, lean: -0.1, headX: -0.08, headZ: 0, energy: 1.2 },
+  scared: { brow: 0.8, browUp: 0.6, lid: 1.25, smile: -0.4, jaw: 0.2, lean: 0.08, headX: 0.05, headZ: 0, energy: 1.5 },
+  thinking: { brow: -0.2, browUp: 0.3, lid: 0.75, smile: -0.1, jaw: 0, lean: 0, headX: -0.05, headZ: 0.15, energy: 0.7, browAsym: 0.5 },
+  proud: { brow: 0, browUp: 0.15, lid: 0.8, smile: 0.6, jaw: 0, lean: -0.12, headX: -0.18, headZ: 0, energy: 1 },
+  shy: { brow: 0.4, browUp: 0.1, lid: 0.7, smile: 0.45, jaw: 0, lean: 0.06, headX: 0.2, headZ: 0.15, energy: 0.7 },
+};
+const EMO_KEYS = Object.keys(EMO.neutral).concat('browAsym');
+
+// أوضاع الذراعين للحركات. لكل ذراع: ux (رفع أمامي، سالب = للأمام)، uz (إبعاد للخارج)، uy (لف)، lx (ثني المرفق)
+// "main" هو الذراع المستخدم في الحركات بيد واحدة.
+const REST = { ux: 0.05, uz: 0.12, uy: 0, lx: -0.15, lz: 0 };
+function armPose(action, isMain, t, k) {
+  const w = Math.sin(t * 9);
+  switch (action) {
+    case 'talk': return { ux: -0.35 + Math.sin(t * 3 + (isMain ? 0 : 2)) * 0.12, uz: 0.3, uy: 0.2, lx: -1.25 + Math.sin(t * 4.2 + (isMain ? 1 : 0)) * 0.25, lz: 0.3 };
+    case 'wave': return isMain ? { ux: -0.2, uz: 2.5 + w * 0.15, uy: 0, lx: -0.5, lz: w * 0.45 } : REST;
+    case 'point': return isMain ? { ux: -1.45, uz: 0.15, uy: 0, lx: -0.05, lz: 0 } : REST;
+    case 'shrug': return { ux: -0.25, uz: 0.45, uy: -0.4, lx: -1.35, lz: 0.6 };
+    case 'think': return isMain ? { ux: -0.35, uz: -0.35, uy: 0.2, lx: -2.35, lz: 0 } : { ux: -0.35, uz: -0.3, uy: 0, lx: -1.5, lz: 0 };
+    case 'cross': return { ux: -0.45, uz: -0.2, uy: 0, lx: -2.0, lz: 0.6 };
+    case 'hips': return { ux: 0.15, uz: 0.65, uy: 0.6, lx: -1.5, lz: -0.3 };
+    case 'clap': { const c = Math.max(0, Math.sin(t * 14)); return { ux: -1.0, uz: -0.18 + c * 0.32, uy: 0, lx: -0.8, lz: 0 }; }
+    case 'facepalm': return isMain ? { ux: -0.75, uz: -0.42, uy: 0, lx: -2.3, lz: 0 } : REST;
+    case 'cheer': return { ux: -0.3, uz: 2.6 + Math.sin(t * 7) * 0.12, uy: 0, lx: -0.3, lz: 0 };
+    case 'bow': return { ux: -0.3, uz: -0.25, uy: 0, lx: -1.0, lz: 0 };
+    case 'jump': return { ux: -0.2, uz: 2.0 * k, uy: 0, lx: -0.4, lz: 0 };
+    case 'heart': return isMain ? { ux: -0.35, uz: -0.5, uy: 0, lx: -1.95, lz: 0 } : REST;
+    default: return REST;
+  }
+}
+
+export class Performer {
+  constructor(root) {
+    this.root = root;
+    this.rig = root.userData.rig;
+    this.def = this.rig.def;
+    this.seed = Math.random() * 100;
+    this.emotion = 'neutral';
+    this.emo = { ...EMO.neutral, browAsym: 0 };
+    this.action = null; // {id, start, dur}
+    this.speech = null; // {start, dur, track:[{t,open,wide,round}], amp:()=>number}
+    this.lookTarget = null; // Vector3 في الفضاء العالمي
+    this.walk = null; // {from:Vector3, to:Vector3, start, dur, faceAfter}
+    this.baseYaw = 0;
+    this.nextBlink = 1 + Math.random() * 3;
+    this.blink = 0;
+    this.mouth = { open: 0, wide: 0, round: 0 };
+    this.armState = [{ ...REST }, { ...REST }];
+    this.head = { x: 0, y: 0, z: 0 };
+    this.saccade = { x: 0, y: 0, next: 0 };
+  }
+
+  setEmotion(id) { this.emotion = EMO[id] ? id : 'neutral'; }
+  playAction(id, start, dur = 2.5) { this.action = id && id !== 'none' ? { id, start, dur } : null; }
+  speak(track, start, dur, amp) { this.speech = { track, start, dur, amp }; }
+  stopSpeaking() { this.speech = null; }
+  walkTo(to, start, dur, faceYaw) {
+    this.walk = { from: this.root.position.clone(), to: to.clone(), start, dur, faceYaw };
+  }
+  setYaw(y) { this.baseYaw = y; this.root.rotation.y = y; }
+  headWorld(out = new THREE.Vector3()) { return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, this.rig.hs * 1.0 * this.rig.scale, 0)); }
+
+  visemeAt(t) {
+    const sp = this.speech;
+    if (!sp) return null;
+    const lt = t - sp.start;
+    if (lt < 0 || lt > sp.dur) return null;
+    const tr = sp.track;
+    if (!tr.length) return null;
+    // بحث ثنائي عن الإطار الحالي ومزج خطي مع التالي
+    let lo = 0, hi = tr.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tr[m].t <= lt) lo = m; else hi = m - 1; }
+    const a = tr[lo], b = tr[Math.min(lo + 1, tr.length - 1)];
+    const f = b.t > a.t ? ease((lt - a.t) / (b.t - a.t)) : 0;
+    let open = lerp(a.open, b.open, f), wide = lerp(a.wide, b.wide, f), round = lerp(a.round, b.round, f);
+    if (sp.amp) { const amp = sp.amp(); open = open * (0.35 + amp * 1.3); }
+    return { open, wide, round };
+  }
+
+  update(t, dt) {
+    const r = this.rig;
+    const target = EMO[this.emotion];
+    for (const k of EMO_KEYS) this.emo[k] = damp(this.emo[k] ?? 0, target[k] ?? 0, 5, dt);
+    const e = this.emo;
+    const s = this.seed;
+
+    // ---- المشي ----
+    let walking = 0, walkPhase = 0;
+    if (this.walk) {
+      const w = this.walk;
+      const p = (t - w.start) / w.dur;
+      if (p >= 0 && p <= 1) {
+        const pos = new THREE.Vector3().lerpVectors(w.from, w.to, p);
+        this.root.position.copy(pos);
+        const dir = new THREE.Vector3().subVectors(w.to, w.from);
+        if (dir.lengthSq() > 1e-4) this.root.rotation.y = damp(this.root.rotation.y, Math.atan2(dir.x, dir.z), 10, dt);
+        walking = Math.min(1, Math.min(p, 1 - p) * 8);
+        walkPhase = (t - w.start) * 7.5;
+      } else if (p > 1) {
+        this.root.position.copy(w.to);
+        if (w.faceYaw !== undefined) this.baseYaw = w.faceYaw;
+        this.walk = null;
+      }
+    }
+    if (!walking) this.root.rotation.y = damp(this.root.rotation.y, this.baseYaw, 6, dt);
+
+    // ---- الحركة الحالية ----
+    let act = null, k = 0, lt = 0;
+    if (this.action) {
+      lt = t - this.action.start;
+      if (lt >= 0 && lt <= this.action.dur) {
+        act = this.action.id;
+        k = ease(Math.min(lt / 0.35, (this.action.dur - lt) / 0.45, 1));
+      } else if (lt > this.action.dur) this.action = null;
+    }
+    const speaking = !!this.visemeAt(t);
+    // أثناء الكلام بلا حركة محددة: إيماءات يد خفيفة
+    const gestureId = act || (speaking ? 'talk' : null);
+    const gk = act ? k : speaking ? 0.45 : 0;
+
+    // ---- الجذع والتنفّس ----
+    const breath = Math.sin(t * 1.6 * e.energy + s) * 0.5 + 0.5;
+    const sway = Math.sin(t * 0.5 + s) * 0.015;
+    r.hips.position.x = sway * 0.5;
+    r.spine.rotation.z = sway;
+    let lean = e.lean;
+    if (act === 'bow') lean += 0.55 * k;
+    if (act === 'facepalm') lean += 0.15 * k;
+    r.spine.rotation.x = damp(r.spine.rotation.x, lean * 0.6, 6, dt);
+    r.chest.rotation.x = lean * 0.4 + breath * 0.02;
+    r.chest.scale.setScalar(1 + breath * 0.012);
+    let bodyY = 0;
+    if (act === 'jump') { const p = Math.min(1, lt / this.action.dur); bodyY = Math.max(0, Math.sin(p * Math.PI * 2)) * 0.35; }
+    if (e.energy > 1.5 && this.emotion === 'laugh') bodyY += Math.abs(Math.sin(t * 12)) * 0.01;
+    if (walking) bodyY += Math.abs(Math.sin(walkPhase)) * 0.03 * walking;
+    r.body.position.y = bodyY;
+    let turn = 0;
+    if (act === 'turn') turn = Math.PI * k;
+    r.body.rotation.y = turn;
+
+    // ---- الساقان ----
+    r.legs.forEach((l, i) => {
+      const side = i === 0 ? 1 : -1;
+      const sw = Math.sin(walkPhase + (i ? Math.PI : 0));
+      l.upper.rotation.x = sw * 0.55 * walking - lean * 0.25;
+      l.lower.rotation.x = Math.max(0, -Math.cos(walkPhase + (i ? Math.PI : 0))) * 0.9 * walking + lean * 0.2;
+      l.upper.rotation.z = side * 0.02;
+      if (act === 'jump') { const kk = bodyY > 0.02 ? 0.5 : 0; l.upper.rotation.x -= kk; l.lower.rotation.x += kk * 1.6; }
+    });
+
+    // ---- الذراعان ----
+    r.arms.forEach((a, i) => {
+      const isMain = i === 0;
+      const side = a.side;
+      const g = gestureId ? armPose(gestureId, isMain, t + (gestureId === 'talk' ? s : 0), gk) : REST;
+      const kk = gestureId ? gk : 0;
+      const tgt = {
+        ux: lerp(REST.ux, g.ux, kk), uz: lerp(REST.uz, g.uz, kk), uy: lerp(0, g.uy, kk), lx: lerp(REST.lx, g.lx, kk), lz: lerp(0, g.lz, kk),
+      };
+      if (walking) { tgt.ux += Math.sin(walkPhase + (i ? 0 : Math.PI)) * 0.45 * walking; tgt.lx -= 0.3 * walking; }
+      tgt.uz += breath * 0.02;
+      const st = this.armState[i];
+      const spd = gestureId === 'talk' || gestureId === 'clap' || gestureId === 'wave' ? 18 : 9;
+      for (const key in tgt) st[key] = damp(st[key], tgt[key], spd, dt);
+      a.upper.rotation.set(st.ux, st.uy * side, st.uz * side);
+      a.lower.rotation.set(st.lx, 0, st.lz * side);
+      const shoulder = a.upper.parent;
+      shoulder.position.y = 0.17 + (act === 'shrug' ? 0.05 * k : 0) + (this.emotion === 'scared' ? 0.025 : 0);
+    });
+
+    // ---- الرأس والنظر ----
+    let hx = e.headX, hy = 0, hz = e.headZ;
+    if (this.lookTarget) {
+      const local = r.neck.worldToLocal(this.lookTarget.clone());
+      hy = THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -1.0, 1.0);
+      hx += THREE.MathUtils.clamp(-Math.atan2(local.y - 0.15, Math.hypot(local.x, local.z)) * 0.6, -0.4, 0.4);
+    }
+    hy += Math.sin(t * 0.37 + s) * 0.04;
+    hx += Math.sin(t * 0.51 + s * 2) * 0.025;
+    const vis = this.visemeAt(t);
+    if (vis) { hx += Math.sin(t * 5.3) * 0.03 * vis.open; hz += Math.sin(t * 2.1 + s) * 0.04; }
+    if (act === 'nod') hx += Math.sin(lt * 11) * 0.22 * k;
+    if (act === 'shake') hy += Math.sin(lt * 10) * 0.35 * k;
+    if (act === 'think') { hz += 0.12 * k; hx -= 0.1 * k; }
+    if (act === 'facepalm') hx += 0.35 * k;
+    if (act === 'shrug') hz += 0.15 * k;
+    if (this.emotion === 'laugh') hx -= Math.abs(Math.sin(t * 6)) * 0.08;
+    this.head.x = damp(this.head.x, hx, 8, dt);
+    this.head.y = damp(this.head.y, hy, 7, dt);
+    this.head.z = damp(this.head.z, hz, 6, dt);
+    r.neck.rotation.set(this.head.x * 0.4, this.head.y * 0.35, this.head.z * 0.4);
+    r.head.rotation.set(this.head.x * 0.6, this.head.y * 0.65, this.head.z * 0.6);
+
+    // العينان: حركات سريعة صغيرة (saccades)
+    if (t > this.saccade.next) {
+      this.saccade.x = (Math.random() - 0.5) * 0.18; this.saccade.y = (Math.random() - 0.5) * 0.1;
+      this.saccade.next = t + 0.6 + Math.random() * 2.2;
+    }
+    const eyeY = THREE.MathUtils.clamp((hy - this.head.y) * 1.5 + this.saccade.x, -0.45, 0.45);
+    const eyeX = THREE.MathUtils.clamp(this.saccade.y + (this.emotion === 'sad' || this.emotion === 'shy' ? 0.2 : 0), -0.3, 0.35);
+    r.eyes.forEach((p) => { p.rotation.y = damp(p.rotation.y, eyeY, 25, dt); p.rotation.x = damp(p.rotation.x, eyeX, 25, dt); });
+
+    // الرمش
+    if (t > this.nextBlink) { this.blinkStart = t; this.nextBlink = t + 1.8 + Math.random() * 3.5; }
+    const bt = this.blinkStart !== undefined ? (t - this.blinkStart) / 0.16 : 2;
+    this.blink = bt < 1 ? Math.sin(bt * Math.PI) : 0;
+    let open = THREE.MathUtils.clamp(e.lid * (1 - this.blink), 0, 1.3);
+    if (this.emotion === 'laugh') open = Math.min(open, 0.35 + 0.1 * Math.sin(t * 6));
+    r.lids.forEach((lid) => { lid.rotation.x = lerp(0.62, -1.25, Math.min(open, 1)) - Math.max(0, open - 1) * 0.6; });
+
+    // الحاجبان
+    r.brows.forEach((b, i) => {
+      const side = i === 0 ? -1 : 1;
+      const asym = (e.browAsym || 0) * (i === 0 ? 1 : -0.4);
+      b.rotation.z = -side * e.brow * 0.45;
+      b.position.y = r.hs * 1.08 + r.eyeR * 1.35 + (e.browUp + asym * 0.5) * r.eyeR * 0.6 + (vis ? vis.open * r.eyeR * 0.15 : 0);
+    });
+
+    // ---- الفم ----
+    let mo = { open: e.jaw, wide: e.smile * 0.4, round: 0 };
+    if (this.emotion === 'laugh') mo.open = 0.35 + Math.abs(Math.sin(t * 8)) * 0.3;
+    if (vis) mo = { open: Math.max(vis.open, e.jaw * 0.5), wide: vis.wide + e.smile * 0.2, round: vis.round };
+    this.mouth.open = damp(this.mouth.open, mo.open, 22, dt);
+    this.mouth.wide = damp(this.mouth.wide, mo.wide, 18, dt);
+    this.mouth.round = damp(this.mouth.round, mo.round, 18, dt);
+    this.applyMouth(e.smile);
+  }
+
+  applyMouth(smile) {
+    const { group, mouthIn, teeth, upperLip, lowerLip, corners } = this.rig.mouth;
+    const hs = this.rig.hs;
+    const o = THREE.MathUtils.clamp(this.mouth.open, 0, 1.2), w = this.mouth.wide, rd = this.mouth.round;
+    const width = 1 + w * 0.25 - rd * 0.4;
+    mouthIn.scale.set(width * (0.85 + o * 0.1), 0.1 + o * 0.95, 0.4);
+    mouthIn.position.y = -o * hs * 0.06;
+    teeth.visible = o > 0.08;
+    teeth.scale.set(width * 0.9, 0.22, 0.35);
+    upperLip.position.y = hs * 0.025 + o * hs * 0.025;
+    lowerLip.position.y = -hs * 0.03 - o * hs * 0.13;
+    upperLip.scale.set(1, width, 1 + rd * 0.6);
+    lowerLip.scale.set(1, width * 0.95, 1 + rd * 0.6);
+    const cy = smile * hs * 0.045;
+    corners.forEach((c, i) => {
+      const side = i === 0 ? -1 : 1;
+      c.position.set(side * hs * 0.17 * width, cy - o * hs * 0.05, hs * 0.02);
+    });
+    // تقوّس الشفاه مع الابتسامة/العبوس
+    lowerLip.rotation.x = 0; upperLip.rotation.x = 0;
+    group.scale.set(1, 1, 1);
+    group.rotation.z = 0;
+    upperLip.position.z = lowerLip.position.z = hs * 0.04 + rd * hs * 0.03;
+    upperLip.position.y += smile * hs * 0.008;
+    lowerLip.position.y += smile * hs * 0.02;
+  }
+}

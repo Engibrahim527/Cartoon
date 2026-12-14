@@ -1,0 +1,22 @@
+<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}#v{width:1280px;height:720px;position:relative}</style></head>
+<body><div id="v"><canvas id="c"></canvas></div>
+<script type="module">
+import { Stage } from '../src/engine/stage.js';
+import { Director } from '../src/engine/director.js';
+import { PRESET_CHARACTERS } from '../src/data/characters.js';
+import { buildVisemeTrack } from '../src/audio/lipsync.js';
+const q = new URLSearchParams(location.search);
+const stage = new Stage(document.getElementById('c'));
+const d = new Director(stage);
+const cast = (q.get('cast') || 'abu_salem,sami,layla').split(',');
+const lines = (q.get('emo')||'happy').split(',').map((e,i)=>({char: cast[i%cast.length], text:'مرحباً يا أصدقائي كيف حالكم اليوم', emotion:e, action:q.get('act')||'none', shot:q.get('shot')||'medium', pause:0.3}));
+d.loadScene({ set: q.get('set') || 'majlis', cast, lines }, PRESET_CHARACTERS);
+d.buildTimeline(lines.map(()=>({duration:3, track: buildVisemeTrack('مرحباً يا أصدقائي كيف حالكم اليوم',3)})));
+const T = +(q.get('t') || 3.2);
+d.seek(0); d.playing = true;
+// محاكاة حتى الزمن T
+let t=0; while (t < T) { d.update(1/60); t += 1/60; }
+d.playing=false; d.update(0);
+stage.render(T, d.camState.focus);
+window.done = true;
+</script></body></html>

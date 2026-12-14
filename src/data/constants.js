@@ -1,0 +1,116 @@
+// القوائم الثابتة: الانفعالات، الحركات، اللقطات، المشاهد
+
+export const EMOTIONS = [
+  { id: 'neutral', label: 'هادئ' },
+  { id: 'happy', label: 'سعيد' },
+  { id: 'laugh', label: 'ضاحك' },
+  { id: 'sad', label: 'حزين' },
+  { id: 'angry', label: 'غاضب' },
+  { id: 'surprised', label: 'متفاجئ' },
+  { id: 'scared', label: 'خائف' },
+  { id: 'thinking', label: 'يفكّر' },
+  { id: 'proud', label: 'فخور' },
+  { id: 'shy', label: 'خجول' },
+];
+
+export const ACTIONS = [
+  { id: 'none', label: 'بدون حركة' },
+  { id: 'talk', label: 'يتكلم بيديه' },
+  { id: 'wave', label: 'يلوّح' },
+  { id: 'point', label: 'يشير' },
+  { id: 'nod', label: 'يومئ بالموافقة' },
+  { id: 'shake', label: 'يهز رأسه رافضاً' },
+  { id: 'shrug', label: 'يهز كتفيه' },
+  { id: 'think', label: 'يده على ذقنه' },
+  { id: 'cross', label: 'يعقد ذراعيه' },
+  { id: 'hips', label: 'يداه على خصره' },
+  { id: 'clap', label: 'يصفّق' },
+  { id: 'facepalm', label: 'يده على وجهه' },
+  { id: 'cheer', label: 'يرفع يديه فرحاً' },
+  { id: 'bow', label: 'ينحني احتراماً' },
+  { id: 'jump', label: 'يقفز' },
+  { id: 'heart', label: 'يده على قلبه' },
+  { id: 'walk_in', label: 'يدخل ماشياً' },
+  { id: 'walk_out', label: 'يخرج ماشياً' },
+  { id: 'turn', label: 'يلتفت للخلف' },
+];
+
+export const SHOTS = [
+  { id: 'auto', label: 'تلقائي (المخرج)' },
+  { id: 'wide', label: 'لقطة عامة' },
+  { id: 'medium', label: 'لقطة متوسطة' },
+  { id: 'close', label: 'لقطة قريبة' },
+  { id: 'extreme', label: 'قريبة جداً' },
+  { id: 'ots', label: 'من فوق الكتف' },
+  { id: 'two', label: 'لقطة ثنائية' },
+  { id: 'low', label: 'زاوية منخفضة (هيبة)' },
+  { id: 'high', label: 'زاوية مرتفعة' },
+  { id: 'dolly', label: 'اقتراب بطيء' },
+  { id: 'orbit', label: 'دوران حول المتكلم' },
+];
+
+export const SETS = [
+  { id: 'majlis', label: 'مجلس عربي' },
+  { id: 'oldtown', label: 'حارة قديمة عند الغروب' },
+  { id: 'desert', label: 'صحراء وخيمة ليلاً' },
+  { id: 'classroom', label: 'فصل دراسي' },
+  { id: 'garden', label: 'حديقة نهارية' },
+  { id: 'rooftop', label: 'سطح مدينة ليلاً' },
+];
+
+export const HAIR_STYLES = [
+  { id: 'short', label: 'قصير' },
+  { id: 'side', label: 'مفروق جانبياً' },
+  { id: 'curly', label: 'مجعّد' },
+  { id: 'spiky', label: 'مرفوع' },
+  { id: 'bald', label: 'أصلع' },
+  { id: 'long', label: 'طويل' },
+  { id: 'ponytail', label: 'ذيل حصان' },
+  { id: 'bun', label: 'كعكة' },
+  { id: 'braids', label: 'ضفيرتان' },
+];
+
+export const HEADWEAR = [
+  { id: 'none', label: 'بدون' },
+  { id: 'hijab', label: 'حجاب' },
+  { id: 'ghutra', label: 'غترة وعقال' },
+  { id: 'kufi', label: 'طاقية' },
+  { id: 'cap', label: 'قبعة رياضية' },
+  { id: 'turban', label: 'عمامة' },
+];
+
+export const BEARDS = [
+  { id: 'none', label: 'بدون' },
+  { id: 'stubble', label: 'خفيفة' },
+  { id: 'short', label: 'قصيرة' },
+  { id: 'full', label: 'كثيفة' },
+  { id: 'goatee', label: 'سكسوكة' },
+  { id: 'mustache', label: 'شارب' },
+];
+
+export const OUTFITS = [
+  { id: 'thobe', label: 'ثوب' },
+  { id: 'abaya', label: 'عباءة' },
+  { id: 'casual', label: 'ملابس عادية' },
+  { id: 'suit', label: 'بدلة رسمية' },
+  { id: 'dress', label: 'فستان' },
+  { id: 'school', label: 'زي مدرسي' },
+  { id: 'jacket', label: 'سترة مغامرات' },
+  { id: 'labcoat', label: 'معطف أبيض' },
+];
+
+export const BUILDS = [
+  { id: 'slim', label: 'نحيف' },
+  { id: 'average', label: 'متوسط' },
+  { id: 'broad', label: 'عريض' },
+  { id: 'round', label: 'ممتلئ' },
+];
+
+export const AGES = [
+  { id: 'child', label: 'طفل' },
+  { id: 'teen', label: 'مراهق' },
+  { id: 'adult', label: 'بالغ' },
+  { id: 'elder', label: 'مسنّ' },
+];
+
+export const label = (list, id) => (list.find((x) => x.id === id) || list[0]).label;

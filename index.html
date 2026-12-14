@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>استوديو حكايا — صناعة أفلام كرتون ثلاثية الأبعاد</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">✦</span> استوديو حكايا</div>
+    <input id="projectTitle" class="title-input" aria-label="اسم الفيلم" />
+    <div class="top-actions">
+      <button id="btnPlay" class="btn primary">▶ تشغيل المشهد</button>
+      <button id="btnPlayAll" class="btn">🎬 الفيلم كاملاً</button>
+      <button id="btnExport" class="btn accent">⬇ تصدير فيديو</button>
+      <button id="btnProject" class="btn ghost">📁 المشروع</button>
+      <button id="btnSettings" class="btn ghost">⚙ الإعدادات</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel side">
+      <nav class="tabs">
+        <button data-tab="scenes" class="active">المشاهد</button>
+        <button data-tab="library">الشخصيات (<span id="charCount">0</span>)</button>
+      </nav>
+      <section id="tab-scenes" class="tab-body"></section>
+      <section id="tab-library" class="tab-body hidden"></section>
+    </aside>
+
+    <section class="viewport-wrap">
+      <div id="viewport" class="viewport">
+        <div id="frame" class="frame">
+          <canvas id="stage"></canvas>
+          <div id="sceneTitle" class="scene-title"></div>
+          <div id="subtitle" class="subtitle"></div>
+          <div id="busy" class="busy hidden"><div class="spinner"></div><span></span></div>
+        </div>
+      </div>
+      <div class="transport">
+        <button id="btnStop" class="icon-btn" title="إيقاف">■</button>
+        <button id="btnToggle" class="icon-btn" title="تشغيل/إيقاف مؤقت">▶</button>
+        <input id="scrub" type="range" min="0" max="1000" value="0" />
+        <span id="timeLabel" class="time">0:00 / 0:00</span>
+        <select id="camMode" title="الكاميرا">
+          <option value="director">🎥 كاميرا المخرج</option>
+          <option value="free">🖐 كاميرا حرة</option>
+        </select>
+      </div>
+      <div id="lineInfo" class="line-info"></div>
+    </section>
+
+    <aside class="panel script">
+      <div class="panel-head">
+        <h2>السيناريو والحوار</h2>
+        <div class="row-gap">
+          <button id="btnScreenplay" class="btn small">✍ كتابة كنص</button>
+          <button id="btnGenAll" class="btn small" title="توليد كل أصوات المشهد عبر ElevenLabs">🔊 توليد الأصوات</button>
+        </div>
+      </div>
+      <div id="lines" class="lines"></div>
+      <button id="btnAddLine" class="btn wide">＋ إضافة سطر حوار</button>
+    </aside>
+  </main>
+
+  <div id="modal" class="modal hidden"><div class="modal-box"><button class="modal-close" aria-label="إغلاق">✕</button><div class="modal-body"></div></div></div>
+  <div id="toast" class="toast"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
