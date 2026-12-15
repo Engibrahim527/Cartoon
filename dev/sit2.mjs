@@ -1,0 +1,21 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+await p.goto(process.env.URL || 'http://localhost:5199/');
+await p.waitForTimeout(3000);
+await p.evaluate(() => { const sc = window.__hakaya.project.scenes[0]; sc.cast.push('vrm_sample'); sc.seated = true; });
+await p.locator('.scene-item').nth(1).click(); await p.waitForTimeout(500);
+await p.locator('.scene-item').nth(0).click(); await p.waitForTimeout(9000);
+const shot = async (name, pos, tgt) => {
+  await p.evaluate(([pos, tgt]) => { const d = window.__hakaya.director; d.manualCamera = true; const c = window.__hakaya.stage.camera; c.position.set(...pos); c.lookAt(...tgt); }, [pos, tgt]);
+  await p.waitForTimeout(800);
+  await p.locator('#stage').screenshot({ path: `${SP}/${name}.png` });
+};
+const xs = await p.evaluate(() => [...window.__hakaya.director.performers.values()].map(q => q.root.position.x));
+console.log(xs);
+await shot('sitA', [xs[0] + 1.6, 0.9, 1.6], [xs[0], 0.55, 0]);
+await shot('sitB', [xs[3] + 1.6, 0.9, 1.6], [xs[3], 0.55, 0]);
+await shot('sitC', [xs[1] - 0.2, 0.9, 2.4], [xs[1] + 0.4, 0.5, 0]);
+await b.close();

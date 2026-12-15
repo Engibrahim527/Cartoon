@@ -25,6 +25,30 @@ const EMO_KEYS = Object.keys(EMO.neutral).concat('browAsym');
 // أوضاع الذراعين للحركات. لكل ذراع: ux (رفع أمامي، سالب = للأمام)، uz (إبعاد للخارج)، uy (لف)، lx (ثني المرفق)
 // "main" هو الذراع المستخدم في الحركات بيد واحدة.
 const REST = { ux: 0.05, uz: 0.12, uy: 0, lx: -0.15, lz: 0 };
+const SIT_THIGH = 1.45;
+
+// مقعد بسيط يظهر تحت الشخصية الجالسة: وسادة عربية، كرسي خشبي صغير، أو جذع شجرة
+const SEAT_MATS = {};
+const seatMat = (c, r = 0.7) => (SEAT_MATS[c + r] ||= new THREE.MeshStandardMaterial({ color: c, roughness: r }));
+export function makeSeat(style, top, T) {
+  const g = new THREE.Group();
+  const add = (geo, mat, y, x = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  const R = Math.max(0.16, T * 0.55);
+  if (style === 'log') {
+    const m = add(new THREE.CylinderGeometry(R * 0.75, R * 0.8, R * 2.2, 14), seatMat('#5a3b22', 0.95), top - R * 0.75);
+    m.rotation.z = Math.PI / 2; m.scale.y = 1;
+    add(new THREE.CircleGeometry(R * 0.7, 14), seatMat('#b08a5a', 0.9), top - R * 0.75, R * 1.101).rotation.y = Math.PI / 2;
+  } else if (style === 'stool') {
+    add(new THREE.CylinderGeometry(R, R, 0.05, 20), seatMat('#7a5232', 0.6), top - 0.025);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; add(new THREE.CylinderGeometry(0.022, 0.026, top - 0.05, 8), seatMat('#5c3b22', 0.6), (top - 0.05) / 2, Math.cos(a) * R * 0.7, Math.sin(a) * R * 0.7); }
+  } else {
+    // وسادة أرضية مطرّزة
+    add(new THREE.CylinderGeometry(R * 1.1, R * 1.15, top, 24), seatMat('#8e2a2a', 0.85), top / 2);
+    add(new THREE.TorusGeometry(R * 1.1, 0.012, 6, 32), seatMat('#d4a64a', 0.35), top - 0.01).rotation.x = Math.PI / 2;
+    add(new THREE.TorusGeometry(R * 1.15, 0.012, 6, 32), seatMat('#d4a64a', 0.35), 0.03).rotation.x = Math.PI / 2;
+  }
+  return g;
+}
 function armPose(action, isMain, t, k) {
   const w = Math.sin(t * 9);
   switch (action) {
@@ -66,6 +90,32 @@ export class Performer {
     this.armState = [{ ...REST }, { ...REST }];
     this.head = { x: 0, y: 0, z: 0 };
     this.saccade = { x: 0, y: 0, next: 0 };
+    this.posture = { from: 0, to: 0, start: -1 };
+  }
+
+  // ---- الجلوس: وضعية مستمرة تتغير بأحداث sit/stand ----
+  sitAt(t, v) { this.posture = { from: this.sitValue(t), to: v, start: t }; }
+  setSeated(v) { this.posture = { from: v, to: v, start: -1 }; }
+  sitValue(t) { const p = this.posture; return lerp(p.from, p.to, ease((t - p.start) / 0.9)); }
+  legJoints() { const l = this.rig.legs[0]; return [l.upper, l.lower, l.end]; }
+  // أطوال الساق وارتفاع الورك بوحدات الجذر (تُحسب مرة واحدة من وضع الراحة)
+  legGeom() {
+    if (this._legGeom) return this._legGeom;
+    this.root.updateMatrixWorld(true);
+    const [a, b, c] = this.legJoints().map((o) => o.getWorldPosition(new THREE.Vector3()));
+    const k = 1 / this.root.getWorldScale(new THREE.Vector3()).y;
+    const rootY = this.root.getWorldPosition(new THREE.Vector3()).y;
+    const T = a.distanceTo(b) * k, L = b.distanceTo(c) * k;
+    return (this._legGeom = { T, L, hipH: (a.y - rootY) * k, drop: T * (1 - Math.cos(SIT_THIGH)) });
+  }
+  setSeat(style) {
+    if (this.seat) { this.root.remove(this.seat); this.seat.traverse((o) => o.geometry?.dispose()); this.seat = null; }
+    if (!style) return;
+    const g = this.legGeom();
+    const top = Math.max(0.12, g.hipH - g.drop - g.T * 0.16);
+    this.seat = makeSeat(style, top, g.T);
+    this.seat.position.z = g.T * 0.22;
+    this.root.add(this.seat);
   }
 
   setEmotion(id) { this.emotion = EMO[id] ? id : 'neutral'; }
@@ -149,6 +199,9 @@ export class Performer {
     if (act === 'jump') { const p = Math.min(1, lt / this.action.dur); bodyY = Math.max(0, Math.sin(p * Math.PI * 2)) * 0.35; }
     if (e.energy > 1.5 && this.emotion === 'laugh') bodyY += Math.abs(Math.sin(t * 12)) * 0.01;
     if (walking) bodyY += Math.abs(Math.sin(walkPhase)) * 0.03 * walking;
+    const S = walking ? 0 : this.sitValue(t);
+    P.sit = S;
+    if (S > 0) bodyY -= this.legGeom().drop * S;
     P.bodyY = bodyY;
     P.turn = act === 'turn' ? Math.PI * k : 0;
 
@@ -157,7 +210,8 @@ export class Performer {
       const side = i === 0 ? 1 : -1;
       const sw = Math.sin(walkPhase + (i ? Math.PI : 0));
       const L = { ux: sw * 0.55 * walking - lean * 0.25, lx: Math.max(0, -Math.cos(walkPhase + (i ? Math.PI : 0))) * 0.9 * walking + lean * 0.2, uz: side * 0.02 };
-      if (act === 'jump') { const kk = bodyY > 0.02 ? 0.5 : 0; L.ux -= kk; L.lx += kk * 1.6; }
+      if (act === 'jump' && !S) { const kk = bodyY > 0.02 ? 0.5 : 0; L.ux -= kk; L.lx += kk * 1.6; }
+      if (S > 0) { L.ux = lerp(L.ux, -SIT_THIGH, S); L.lx = lerp(L.lx, SIT_THIGH, S); L.uz = lerp(L.uz, side * 0.12, S); }
       return L;
     });
 
@@ -170,6 +224,8 @@ export class Performer {
         ux: lerp(REST.ux, g.ux, kk), uz: lerp(REST.uz, g.uz, kk), uy: lerp(0, g.uy, kk), lx: lerp(REST.lx, g.lx, kk), lz: lerp(0, g.lz, kk),
       };
       if (walking) { tgt.ux += Math.sin(walkPhase + (i ? 0 : Math.PI)) * 0.45 * walking; tgt.lx -= 0.3 * walking; }
+      // جالساً بلا حركة: اليدان على الفخذين
+      if (S > 0) { const f = S * (1 - kk); tgt.ux -= 0.45 * f; tgt.lx -= 0.55 * f; tgt.uz -= 0.04 * f; }
       tgt.uz += P.breath * 0.02;
       const st = this.armState[i];
       const spd = gestureId === 'talk' || gestureId === 'clap' || gestureId === 'wave' ? 18 : 9;

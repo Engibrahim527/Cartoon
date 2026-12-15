@@ -1,0 +1,28 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+p.on('console', m => { if (m.type()==='error') console.log('ERR', m.text().slice(0,300)); });
+await p.goto(process.env.URL || 'http://localhost:5199/');
+await p.waitForTimeout(4000);
+await p.evaluate(() => { const sc = window.__hakaya.project.scenes[0]; sc.cast.push('vrm_sample'); sc.lines[0].action = 'sit'; sc.lines.push({ id: 'x1', char: 'vrm_sample', text: 'سأجلس معكم.', emotion: 'happy', action: 'sit', shot: 'wide', pause: 0.3 }); });
+await p.locator('.scene-item').nth(1).click(); await p.waitForTimeout(500);
+await p.locator('.scene-item').nth(0).click(); await p.waitForTimeout(9000);
+await p.selectOption('#camMode', 'free').catch(()=>{});
+await p.locator('#stage').screenshot({ path: SP + '/sit0.png' });
+await p.click('label.check:has-text("الشخصيات جالسة") input');
+await p.waitForTimeout(3000);
+await p.locator('#stage').screenshot({ path: SP + '/sit1.png' });
+await p.click('label.check:has-text("الشخصيات جالسة") input');
+await p.waitForTimeout(1500);
+// تشغيل: أبو سالم يجلس في السطر الأول، ثم سارة في الأخير
+await p.selectOption('#camMode', { index: 0 });
+await p.click('#btnPlay'); await p.waitForTimeout(5000);
+await p.locator('#stage').screenshot({ path: SP + '/sit2.png' });
+const d = await p.evaluate(() => window.__hakaya.director.duration);
+await p.evaluate((d) => { window.__hakaya.pause(); window.__hakaya.director.seek(d - 0.5); }, d);
+await p.selectOption('#camMode', 'free').catch(()=>{});
+await p.waitForTimeout(1500);
+await p.locator('#stage').screenshot({ path: SP + '/sit3.png' });
+await b.close();

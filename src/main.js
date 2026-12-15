@@ -263,6 +263,7 @@ function renderScenes() {
     h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; })),
     h('label', { class: 'field' }, 'مستوى الموسيقى', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sc.musicVol ?? 0.55, onchange: (e) => { sc.musicVol = +e.target.value; persist(); } })),
     h('div', { class: 'row-gap', style: 'flex-wrap:wrap' },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!sc.seated, onchange: (e) => { sc.seated = e.target.checked; persist(); timelineDirty = true; prepareTimeline().then(() => director.seek(director.time)); } }), ' الشخصيات جالسة'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.ambience !== false, onchange: (e) => { sc.ambience = e.target.checked; persist(); timelineDirty = true; } }), ' أصوات المكان'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.sfx !== false, onchange: (e) => { sc.sfx = e.target.checked; persist(); timelineDirty = true; } }), ' مؤثرات الحركات')),
     h('div', { class: 'section-title' }, 'طاقم المشهد'),

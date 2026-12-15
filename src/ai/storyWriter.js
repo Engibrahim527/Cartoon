@@ -50,10 +50,11 @@ function schema(charIds) {
       set: { type: 'string', enum: ids(SETS) },
       music: { type: 'string', enum: ids(MOODS).filter((m) => m !== 'auto') },
       lighting: { type: 'string', enum: ids(LIGHTINGS) },
+      seated: { type: 'boolean' },
       cast: { type: 'array', items: { type: 'string', enum: charIds } },
       lines: { type: 'array', items: line },
     },
-    required: ['name', 'set', 'music', 'lighting', 'cast', 'lines'],
+    required: ['name', 'set', 'music', 'lighting', 'seated', 'cast', 'lines'],
     additionalProperties: false,
   };
   return {
@@ -76,6 +77,7 @@ function systemPrompt(characters) {
 - نوّع الانفعالات والحركات بما يخدم المعنى، ولا تضع حركة في كل سطر؛ استخدم none حين لا تلزم.
 - اترك اللقطة auto في أغلب الأسطر، واختر لقطة محددة فقط للحظات المؤثرة (close للمشاعر، low للهيبة، dolly للأسرار، wide للبدايات).
 - walk_in لدخول شخصية أثناء المشهد، وwalk_out لخروجها في آخر كلامها.
+- seated=true يجعل الجميع جالسين من بداية المشهد (مناسب للمجلس والسهرات والحكايات). sit وstand تجعل شخصية تجلس أو تقف أثناء الكلام.
 - اختر لكل مشهد موسيقى تناسب جوّه.
 - لا تجسّد الأنبياء ولا الصحابة ولا الملائكة بشخصيات متكلمة؛ اجعل الشخصيات تروي عنهم.
 - القصة لها بداية تشدّ، وعقدة، وذروة، ونهاية مُرضية، وقيمة إنسانية دون وعظ مباشر.
@@ -173,6 +175,7 @@ export function toProject(data, characters) {
     const cast = [...new Set([...(s.cast || []).filter((id) => known.has(id)), ...lines.map((l) => l.char)])];
     const sc = newScene(s.name || `المشهد ${scenes.length + 1}`, has(SETS, s.set) ? s.set : 'majlis', cast);
     if (has(MOODS, s.music)) sc.music = s.music;
+    if (s.seated === true) sc.seated = true;
     if (has(LIGHTINGS, s.lighting) && s.lighting !== 'default') sc.lighting = s.lighting;
     sc.lines = lines.map((l) => newLine(l.char, l.text.trim(), {
       emotion: has(EMOTIONS, l.emotion) ? l.emotion : 'neutral',

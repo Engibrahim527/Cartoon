@@ -33,6 +33,8 @@ export const ACTIONS = [
   { id: 'walk_in', label: 'يدخل ماشياً' },
   { id: 'walk_out', label: 'يخرج ماشياً' },
   { id: 'turn', label: 'يلتفت للخلف' },
+  { id: 'sit', label: 'يجلس' },
+  { id: 'stand', label: 'يقف' },
 ];
 
 export const SHOTS = [

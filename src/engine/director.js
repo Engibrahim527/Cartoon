@@ -50,6 +50,7 @@ export class Director {
       this.stage.actors.add(root);
       this.performers.set(id, p);
     });
+    this.placeSeats();
     this.resetPose();
     return true;
   }
@@ -58,6 +59,7 @@ export class Director {
     for (const p of this.performers.values()) {
       p.root.position.copy(p.home); p.setYaw(p.homeYaw); p.root.visible = true;
       p.walk = null; p.action = null; p.speech = null; p.setEmotion('neutral'); p.lookTarget = null;
+      p.setSeated(this.scene?.seated ? 1 : 0);
     }
   }
 
@@ -73,8 +75,20 @@ export class Director {
       return entry;
     });
     this.duration = t + 1.0;
+    this.placeSeats();
     this.planShots();
     return this.timeline;
+  }
+
+  // مقاعد لمن يجلس في هذا المشهد، بطراز يناسب الديكور
+  placeSeats() {
+    const set = this.scene.set;
+    const style = ['forest', 'garden', 'beach'].includes(set) ? 'log' : ['majlis', 'desert', 'palace', 'livingroom'].includes(set) ? 'cushion' : 'stool';
+    for (const [id, p] of this.performers) {
+      const need = this.scene.seated || this.scene.lines.some((l) => l.char === id && l.action === 'sit');
+      const key = need ? style : '';
+      if (p._seatKey !== key) { p._seatKey = key; p.setSeat(key || null); }
+    }
   }
 
   // اختيار تلقائي للقطات بأسلوب سينمائي: تأسيسية ← متوسطة ← لقطات عكسية من فوق الكتف ← قريبة للانفعالات القوية
@@ -132,9 +146,12 @@ export class Director {
         const side = p.home.x >= 0 ? 1 : -1;
         p.root.position.set(p.home.x + side * 4.5, 0, p.home.z + 0.6);
         p.walkTo(p.home, e.walkStart, 1.8, p.homeYaw);
+      } else if (act === 'sit' || act === 'stand') {
+        p.sitAt(e.start, act === 'sit' ? 1 : 0);
       } else if (act === 'walk_out') {
         const side = p.home.x >= 0 ? 1 : -1;
         const end = Math.max(e.start + 0.8, e.end - 0.2);
+        if (p.sitValue(end) > 0) p.sitAt(end - 1, 0);
         p.walkTo(V3(p.home.x + side * 6, 0, p.home.z + 0.4), end, 2.4);
       } else if (act !== 'none') {
         p.playAction(act, e.start, Math.max(1.6, Math.min(e.end - e.start + 0.3, act === 'nod' || act === 'shake' || act === 'jump' ? 1.6 : 6)));

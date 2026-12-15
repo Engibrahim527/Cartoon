@@ -189,7 +189,7 @@ class ModelPerformer extends Performer {
         { up: b('rightUpperArm'), low: b('rightLowerArm'), sh: b('rightShoulder'), side: -1 },
         { up: b('leftUpperArm'), low: b('leftLowerArm'), sh: b('leftShoulder'), side: 1 },
       ],
-      legs: [{ up: b('rightUpperLeg'), low: b('rightLowerLeg') }, { up: b('leftUpperLeg'), low: b('leftLowerLeg') }],
+      legs: [{ up: b('rightUpperLeg'), low: b('rightLowerLeg'), foot: b('rightFoot') }, { up: b('leftUpperLeg'), low: b('leftLowerLeg'), foot: b('leftFoot') }],
     };
     this.hipsRest = this.b.hips.position.clone();
     // اتجاه الذراع في وضع الراحة (T أو A) ← نحسب الدوران الذي يجعله متدلياً للأسفل
@@ -214,6 +214,7 @@ class ModelPerformer extends Performer {
   }
 
   headWorld(out = new THREE.Vector3()) { return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, this.rig.headOffset * this.inner.scale.y, 0)); }
+  legJoints() { const l = this.b.legs[0]; return [l.up, l.low, l.foot || l.low]; }
 
   applyPose(P, t, dt) {
     const B = this.b, e = P.e;
