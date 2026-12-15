@@ -8,7 +8,7 @@ import './styles.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Stage } from './engine/stage.js';
 import { Director } from './engine/director.js';
-import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, SFX, label } from './data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, LOOK_LIST, TRANSITIONS, SFX, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
 import { TEMPLATES, templateProject } from './data/templates.js';
 import {
@@ -440,6 +440,7 @@ function renderScenes() {
     h('div', { class: 'section-title' }, 'إعدادات المشهد الحالي'),
     h('label', { class: 'field' }, 'اسم المشهد', h('input', { value: sc.name, onchange: (e) => { sc.name = e.target.value; persist(); renderScenes(); } })),
     h('label', { class: 'field' }, 'الديكور', select(SETS, sc.set, (v) => { sc.set = v; persist(); ensureSceneLoaded(); renderScenes(); })),
+    h('label', { class: 'field' }, '🎞 طابع الصورة', select(LOOK_LIST, sc.look || 'none', (v) => { if (v === 'none') delete sc.look; else sc.look = v; persist(); if (director.scene === sc) stage.setLook(v); })),
     h('label', { class: 'field' }, 'الإضاءة ووقت اليوم', select(LIGHTINGS, sc.lighting || 'default', (v) => { sc.lighting = v; persist(); const w = stage.weather.mode; stage.weather.clear(); stage.setLighting(v); stage.weather.set(w); })),
     h('label', { class: 'field' }, 'الانتقال إلى المشهد التالي', select(TRANSITIONS, sc.transition || 'fade', (v) => { sc.transition = v; persist(); })),
     h('label', { class: 'field' }, 'الطقس والأجواء', select(WEATHERS, sc.weather || 'none', (v) => { sc.weather = v; persist(); timelineDirty = true; stage.weather.set(v); })),

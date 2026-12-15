@@ -35,6 +35,7 @@ export class Director {
     if (token !== this._loadToken) { built.forEach((p) => p.dispose?.()); return false; }
     this.scene = scene;
     this.stage.loadSet(scene.set);
+    this.stage.look = scene.look || 'none';
     this.stage.setLighting(scene.lighting || 'default');
     this.stage.weather.set(scene.weather || 'none');
     for (const p of this.performers.values()) { this.stage.actors.remove(p.root); p.dispose?.(); }

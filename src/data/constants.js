@@ -135,6 +135,17 @@ export const AGES = [
 
 export const label = (list, id) => (list.find((x) => x.id === id) || list[0]).label;
 
+export const LOOK_LIST = [
+  { id: 'none', label: 'طبيعي' },
+  { id: 'bright', label: '🌈 مشرق كأفلام الأنيميشن' },
+  { id: 'comic', label: '🖍 قصص مصوّرة (خطوط حبر)' },
+  { id: 'memory', label: '💭 ذكرى دافئة (فلاش باك)' },
+  { id: 'vintage', label: '📽 فيلم قديم' },
+  { id: 'noir', label: '🎩 أبيض وأسود' },
+  { id: 'dream', label: '✨ حلم' },
+  { id: 'horror', label: '🕯 رعب ليلي' },
+];
+
 export const LIGHTINGS = [
   { id: 'default', label: 'كما صُمّم الديكور' },
   { id: 'morning', label: '🌅 صباح باكر' },

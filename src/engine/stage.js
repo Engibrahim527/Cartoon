@@ -15,21 +15,55 @@ const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, grade: { value: new THREE.Vector3(1, 1, 1) },
     vignette: { value: 0.35 }, grain: { value: 0.035 }, bars: { value: 0.0 }, aspect: { value: 16 / 9 },
+    sat: { value: 1.08 }, contrast: { value: 1 }, sepia: { value: 0 }, posterize: { value: 0 }, ink: { value: 0 }, flicker: { value: 0 },
+    lift: { value: new THREE.Vector3(0, 0, 0) }, texel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform vec3 grade; uniform float vignette; uniform float grain; uniform float bars; uniform float aspect; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform vec3 grade; uniform float vignette; uniform float grain; uniform float bars; uniform float aspect;
+    uniform float sat; uniform float contrast; uniform float sepia; uniform float posterize; uniform float ink; uniform float flicker; uniform vec3 lift; uniform vec2 texel;
+    varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*43.1) * 43758.5453); }
+    float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
+    float L(vec2 o){ return lum(texture2D(tDiffuse, vUv + o * texel).rgb); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       c.rgb *= grade;
-      float l = dot(c.rgb, vec3(.299,.587,.114));
-      c.rgb = mix(vec3(l), c.rgb, 1.08);
+      if (ink > 0.) {
+        // خطوط حبر كرتونية (سوبل على الإضاءة)
+        float gx = -L(vec2(-1.,-1.)) - 2.*L(vec2(-1.,0.)) - L(vec2(-1.,1.)) + L(vec2(1.,-1.)) + 2.*L(vec2(1.,0.)) + L(vec2(1.,1.));
+        float gy = -L(vec2(-1.,-1.)) - 2.*L(vec2(0.,-1.)) - L(vec2(1.,-1.)) + L(vec2(-1.,1.)) + 2.*L(vec2(0.,1.)) + L(vec2(1.,1.));
+        float e = smoothstep(.18, .5, length(vec2(gx, gy)));
+        c.rgb *= 1. - e * ink;
+      }
+      if (posterize > 0.) c.rgb = floor(c.rgb * posterize + .5) / posterize;
+      float l = lum(c.rgb);
+      c.rgb = mix(vec3(l), c.rgb, sat);
+      c.rgb = (c.rgb - .5) * contrast + .5 + lift;
+      if (sepia > 0.) c.rgb = mix(c.rgb, vec3(l * 1.07, l * .88, l * .66) * 1.05, sepia);
       vec2 d = vUv - .5; d.x *= aspect * .6;
       c.rgb *= 1. - vignette * smoothstep(.25, .85, length(d));
       c.rgb += (rnd(vUv) - .5) * grain;
+      if (flicker > 0.) {
+        float ft = floor(time * 12.);
+        c.rgb *= 1. + (fract(sin(ft * 91.7) * 4375.5) - .5) * flicker;
+        float x = fract(sin(ft * 13.1) * 917.3);
+        if (fract(sin(ft * 3.7) * 71.3) > .55 && abs(vUv.x - x) < texel.x * 1.2) c.rgb *= .55;
+      }
       if (bars > 0.) { float h = bars; if (vUv.y < h || vUv.y > 1. - h) c.rgb = vec3(0.); }
-      gl_FragColor = c;
+      gl_FragColor = vec4(max(c.rgb, 0.), c.a);
     }`,
+};
+
+// طوابع سينمائية جاهزة تُطبَّق فوق الإضاءة (لكل مشهد)
+export const LOOKS = {
+  none: {},
+  bright: { sat: 1.42, contrast: 1.12, vignette: 0.2, gain: [1.02, 1.0, 0.97], lift: [-0.015, -0.015, -0.01] },
+  vintage: { sat: 0.5, sepia: 0.78, contrast: 1.12, vignette: 0.62, grain: 0.11, flicker: 0.1 },
+  noir: { sat: 0, contrast: 1.38, vignette: 0.58, grain: 0.08, lift: [-0.02, -0.02, -0.02] },
+  memory: { sat: 0.75, sepia: 0.35, contrast: 0.94, vignette: 0.55, lift: [0.04, 0.025, 0.0], bloom: 0.35 },
+  dream: { sat: 1.12, contrast: 0.9, vignette: 0.42, lift: [0.05, 0.02, 0.07], gain: [1.02, 0.97, 1.06], bloom: 0.55 },
+  horror: { sat: 0.42, contrast: 1.22, vignette: 0.72, gain: [0.86, 1.0, 0.93], grain: 0.07, lift: [-0.03, -0.01, -0.02] },
+  comic: { sat: 1.35, contrast: 1.08, posterize: 7, ink: 0.85, vignette: 0.15, grain: 0 },
 };
 
 const TMP = new THREE.Color();
@@ -97,6 +131,8 @@ export class Stage {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.grade.uniforms.aspect.value = w / h;
+    const pr = this.renderer.getPixelRatio();
+    this.grade.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr));
     this.size = { w, h };
   }
 
@@ -115,6 +151,7 @@ export class Stage {
     this.renderer.toneMappingExposure = this.baseExposure = info.exposure ?? 1;
     this.bloom.strength = info.bloom ?? 0.4;
     this.grade.uniforms.grade.value.set(...(info.grade || [1, 1, 1]));
+    this._lookGain = null; this._lookBloom = 0;
     this._lights = [];
     info.group.traverse((o) => { if (o.isLight) this._lights.push({ o, i: o.intensity, c: o.color.clone() }); });
     this.lighting = 'default';
@@ -139,6 +176,24 @@ export class Stage {
     if (this.scene.fog?.color && !this._fogColor) this._fogColor = this.scene.fog.color.clone();
     if (this.scene.fog && this._fogColor) this.scene.fog.color.copy(this._fogColor).multiply(TMP.setRGB(...L.grade).multiplyScalar(L.sun > 0.5 ? 1 : 0.5));
     this.lighting = mode;
+    this._lookGain = null; this._lookBloom = 0;
+    this.setLook(this.look || 'none');
+  }
+
+  // طابع الصورة: تشبّع، تباين، سيبيا، خطوط حبر... ويضاف وهج الطابع إلى وهج الإضاءة
+  setLook(id = 'none') {
+    const K = LOOKS[id] || LOOKS.none, u = this.grade.uniforms;
+    u.sat.value = K.sat ?? 1.08; u.contrast.value = K.contrast ?? 1; u.sepia.value = K.sepia ?? 0;
+    u.posterize.value = K.posterize ?? 0; u.ink.value = K.ink ?? 0; u.flicker.value = K.flicker ?? 0;
+    u.vignette.value = K.vignette ?? 0.35; u.grain.value = K.grain ?? 0.035;
+    u.lift.value.set(...(K.lift || [0, 0, 0]));
+    if (this._lookGain) u.grade.value.divide(this._lookGain);
+    this._lookGain = new THREE.Vector3(...(K.gain || [1, 1, 1]));
+    u.grade.value.multiply(this._lookGain);
+    if (this._lookBloom) this.bloom.strength -= this._lookBloom;
+    this._lookBloom = K.bloom || 0;
+    this.bloom.strength += this._lookBloom;
+    this.look = id;
   }
 
   render(t, focusDist) {
