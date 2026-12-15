@@ -1,0 +1,11 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+await p.goto('http://localhost:5199/'); await p.waitForTimeout(5000);
+const box = await p.locator('#timeline').boundingBox();
+await p.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2); await p.waitForTimeout(800);
+console.log('blocks', await p.locator('.tl-block').count(), 'time', await p.evaluate(() => [window.__hakaya.director.time.toFixed(2), window.__hakaya.director.duration.toFixed(2)]));
+await p.screenshot({ path: `${SP}/tl.png` });
+await b.close();

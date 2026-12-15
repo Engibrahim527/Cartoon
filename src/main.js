@@ -235,7 +235,35 @@ function updateOverlay() {
   const msg = cur ? `🎬 ${cur.shotType === 'custom' ? '📷 زاوية مخصّصة' : label(SHOTS, cur.shotType)} · ${who} · ${label(EMOTIONS, cur.line.emotion)}${cur.line.action !== 'none' ? ' · ' + actionLabel(cur.line.action) : ''}` : director.playing ? '🎬 لقطة تأسيسية' : 'اضغط ▶ لتشغيل المشهد، أو اختر سطراً لمعاينته.';
   if (info.textContent !== msg) info.textContent = msg;
 }
+// ---------------- الخط الزمني المرئي ----------------
+let tlKey = '';
+function renderTimeline() {
+  const tl = $('#timeline'), track = $('.tl-track', tl), d = director.duration || 0;
+  const key = d.toFixed(2) + '|' + director.timeline.map((e) => e.line.id + e.line.char + e.start.toFixed(2)).join(',');
+  if (key === tlKey) return;
+  tlKey = key; track.innerHTML = '';
+  if (!d) return;
+  // الزمن يسير من اليمين إلى اليسار كاتجاه القراءة العربية
+  for (const e of director.timeline) {
+    const c = charById(e.line.char);
+    const col = c?.colors?.primary || '#888';
+    const blk = h('div', { class: 'tl-block', title: `${c?.name || ''}: ${e.line.text}`, style: `right:${(e.start / d) * 100}%;width:${Math.max(0.4, ((e.end - e.start) / d) * 100)}%;background:${col}` },
+      h('span', {}, c?.name || ''));
+    blk.ondblclick = (ev) => { ev.stopPropagation(); const el = document.querySelector(`.line[data-id="${e.line.id}"] textarea`); if (el) { document.querySelector(".mobile-nav [data-pane=\"script\"], nav [data-pane=\"script\"]")?.click(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); } };
+    track.append(blk);
+    if (e.line.action !== 'none') track.append(h('div', { class: 'tl-mark', title: actionLabel(e.line.action), style: `right:${(e.start / d) * 100}%` }));
+  }
+}
+$('#timeline').addEventListener('pointerdown', async (ev) => {
+  const r = $('#timeline').getBoundingClientRect();
+  if (timelineDirty) await prepareTimeline();
+  const t = ((r.right - ev.clientX) / r.width) * director.duration;
+  const was = director.playing; pause(); director.seek(Math.max(0, t)); if (was) play(director.time);
+});
 function updateTransport() {
+  renderTimeline();
+  const dd = director.duration || 0;
+  $('.tl-head').style.right = dd ? `${(director.time / dd) * 100}%` : '0';
   const d = director.duration || 0;
   const s = $('#scrub');
   if (document.activeElement !== s) s.value = d ? Math.round((director.time / d) * 1000) : 0;
