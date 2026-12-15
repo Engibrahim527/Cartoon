@@ -1,0 +1,25 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+await p.goto('http://localhost:5199/'); await p.waitForTimeout(4000);
+await p.click('[data-tab="scenes"]').catch(()=>{});
+await p.selectOption('#camMode', 'free').catch(()=>{});
+const cv = p.locator('canvas.blocking'); await cv.scrollIntoViewIfNeeded();
+const box = await cv.boundingBox(); console.log(box);
+const spots = await p.evaluate(() => [...window.__hakaya.director.performers].map(([id, pp]) => [id, pp.home.x.toFixed(2), pp.home.z.toFixed(2)]));
+console.log('before', JSON.stringify(spots));
+// العنصر الأول: حوّل موقعه العالمي إلى بكسل
+const toPx = (x, z) => [box.x + ((x + 3.6) / 7.2) * box.width, box.y + ((z + 2.4) / 4.8) * box.height];
+const [x0, y0] = toPx(+spots[0][1], +spots[0][2]);
+await p.mouse.move(x0, y0); await p.mouse.down();
+const [x1, y1] = toPx(-2.6, 1.4);
+await p.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, { steps: 4 }); await p.mouse.move(x1, y1, { steps: 4 }); await p.mouse.up();
+await p.waitForTimeout(800);
+console.log('after', JSON.stringify(await p.evaluate(() => [...window.__hakaya.director.performers].map(([id, pp]) => [id, pp.home.x.toFixed(2), pp.home.z.toFixed(2), pp.homeYaw.toFixed(2)]))));
+console.log('saved', await p.evaluate(() => JSON.stringify(window.__hakaya.project.scenes[0].blocking)));
+await p.selectOption('#camMode', 'director').catch(()=>{});
+await p.evaluate(() => window.__hakaya.director.seek(0.5)); await p.waitForTimeout(1200);
+await p.screenshot({ path: SP + '/blocking.png' });
+await b.close();

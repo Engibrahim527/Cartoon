@@ -310,6 +310,64 @@ function busy(msg) {
   b.classList.remove('hidden'); $('span', b).textContent = msg;
 }
 
+// ---------------- مواقع الشخصيات (خريطة من الأعلى) ----------------
+function blockingMap(sc) {
+  const X0 = -3.6, X1 = 3.6, Z0 = -2.4, Z1 = 2.4;
+  const cv = h('canvas', { class: 'blocking', title: 'اسحب الشخصيات لتحديد مواقعها؛ الكاميرا في الأسفل' });
+  const wrap = h('div', { class: 'blocking-wrap' }, cv,
+    h('div', { class: 'row-gap' },
+      h('span', { class: 'help' }, 'اسحب أي شخصية. الجمهور والكاميرا في الأسفل.'),
+      h('button', { class: 'btn small', onclick: () => { delete sc.blocking; persist(); timelineDirty = true; live(); draw(); } }, '↺ ترتيب تلقائي')));
+  const spots = () => sc.cast.map((id, i) => ({ id, ...(sc.blocking?.[id] || Director.defaultSpot(i, sc.cast.length)) }));
+  const toPx = (x, z) => [((x - X0) / (X1 - X0)) * cv.width, ((z - Z0) / (Z1 - Z0)) * cv.height];
+  const toW = (px, py) => [X0 + (px / cv.width) * (X1 - X0), Z0 + (py / cv.height) * (Z1 - Z0)];
+  const R = 15 * (devicePixelRatio || 1);
+  function draw() {
+    const dpr = devicePixelRatio || 1, w = Math.round((cv.clientWidth || 260) * dpr), hh = Math.round(w * 0.56);
+    if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+    const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, w, hh);
+    const g = ctx.createLinearGradient(0, 0, 0, hh); g.addColorStop(0, '#20232c'); g.addColorStop(1, '#2b2f3a');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh);
+    ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+    for (let x = Math.ceil(X0); x <= X1; x++) { const [px] = toPx(x, 0); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, hh); ctx.stroke(); }
+    for (let z = Math.ceil(Z0); z <= Z1; z++) { const [, py] = toPx(0, z); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke(); }
+    // الكاميرا ومجال رؤيتها
+    const [cxp, cyp] = toPx(0, Z1);
+    ctx.fillStyle = 'rgba(243,197,108,.08)'; ctx.beginPath(); ctx.moveTo(cxp, cyp); ctx.lineTo(0, 0); ctx.lineTo(w, 0); ctx.closePath(); ctx.fill();
+    ctx.font = `${12 * dpr}px Cairo, sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(243,197,108,.8)'; ctx.fillText('🎥 الكاميرا', cxp, cyp - 6 * dpr);
+    for (const sp of spots()) {
+      const c = charById(sp.id); if (!c) continue;
+      const [px, py] = toPx(sp.x, sp.z);
+      ctx.fillStyle = c.colors?.primary || '#888'; ctx.strokeStyle = sc.blocking?.[sp.id] ? '#f3c56c' : 'rgba(255,255,255,.7)'; ctx.lineWidth = 2 * dpr;
+      ctx.beginPath(); ctx.arc(px, py, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = `700 ${11 * dpr}px Cairo, sans-serif`; ctx.fillText(c.name, px, py + R + 13 * dpr);
+      ctx.font = `700 ${13 * dpr}px Cairo, sans-serif`; ctx.fillText(c.name[0], px, py + 5 * dpr);
+    }
+  }
+  const live = () => { if (director.scene === sc) { director.applyBlocking(); director.seek(director.time); } };
+  let drag = null;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height)]; };
+  cv.addEventListener('pointerdown', (e) => {
+    const [px, py] = pos(e);
+    const hit = spots().find((sp) => { const [x, y] = toPx(sp.x, sp.z); return Math.hypot(px - x, py - y) < R * 1.4; });
+    if (!hit) return;
+    drag = hit.id; cv.setPointerCapture(e.pointerId); pause(); e.preventDefault();
+    // تثبيت الآخرين في مواقعهم الحالية حتى لا يقفزوا عند تحريك واحد
+    sc.blocking = Object.fromEntries(spots().map((sp) => [sp.id, { x: +sp.x.toFixed(2), z: +sp.z.toFixed(2) }]));
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    let [x, z] = toW(...pos(e));
+    x = Math.max(X0 + 0.3, Math.min(X1 - 0.3, x)); z = Math.max(Z0 + 0.3, Math.min(Z1 - 0.5, z));
+    sc.blocking[drag] = { x: +x.toFixed(2), z: +z.toFixed(2) };
+    draw(); live();
+  });
+  const end = () => { if (!drag) return; drag = null; persist(); timelineDirty = true; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  requestAnimationFrame(draw);
+  return wrap;
+}
+
 // ---------------- لوحة المشاهد ----------------
 function renderScenes() {
   const root = $('#tab-scenes');
@@ -338,6 +396,8 @@ function renderScenes() {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: project.emotes !== false, onchange: (e) => { project.emotes = e.target.checked; persist(); timelineDirty = true; } }), ' رموز كرتونية (❗💢💧)'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.ambience !== false, onchange: (e) => { sc.ambience = e.target.checked; persist(); timelineDirty = true; } }), ' أصوات المكان'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.sfx !== false, onchange: (e) => { sc.sfx = e.target.checked; persist(); timelineDirty = true; } }), ' مؤثرات الحركات')),
+    h('div', { class: 'section-title' }, 'مواقع الشخصيات على المسرح'),
+    blockingMap(sc),
     h('div', { class: 'section-title' }, 'طاقم المشهد'),
     h('div', { class: 'cast' }, sc.cast.map((id, i) => {
       const c = charById(id); if (!c) return null;

@@ -370,8 +370,10 @@ function weatherAmb(L, R, w, dur) {
 }
 
 // مؤثرات الحركات من الخط الزمني
-function effects(L, R, timeline) {
+function effects(L, R, timeline, auto = true) {
   for (const e of timeline) {
+    if (e.line.sfx) lineSfx(L, R, e.line.sfx, e.start + 0.05);
+    if (!auto) continue;
     const act = e.line.action;
     const em = !e.line.emote || e.line.emote === 'auto' ? autoEmote(e.line.emotion, act) : e.line.emote;
     const t0 = e.start + 0.1;
@@ -381,7 +383,6 @@ function effects(L, R, timeline) {
     else if (em === 'sparkle') { for (let k = 0; k < 4; k++) addChirp(L, R, t0 + k * 0.07, 2400 + k * 300, 2600 + k * 300, 0.12, 0.035, k % 2 ? 0.4 : -0.4); }
     else if (em === 'idea') { addChirp(L, R, t0, 1046, 1046, 0.18, 0.06, 0); addChirp(L, R, t0 + 0.12, 1568, 1568, 0.3, 0.06, 0); }
     else if (em === 'sweat') addChirp(L, R, t0, 1200, 500, 0.2, 0.05, 0);
-    if (e.line.sfx) lineSfx(L, R, e.line.sfx, e.start + 0.05);
     if (e.shotType === 'crash') { addNoise(L, R, e.start + 0.12, 0.26, 0.22, { lp: 0.35, lfo: 2, lfoDepth: 0.6 }); addChirp(L, R, e.start + 0.18, 300, 1400, 0.18, 0.07, 0); addDrum(L, R, e.start + 0.35, 'D', 0.2); }
     const pan = 0;
     if (act === 'approach' || act === 'step_back' || act === 'come_forward') {
@@ -446,9 +447,9 @@ export function sceneSoundtrack(ctx, scene, timeline, duration) {
     if (!cache.has(ak)) { const L = new Float32Array(n), R = new Float32Array(n); ambience(L, R, scene.set, dur, seed); weatherAmb(L, R, w, dur); cache.set(ak, toBuffer(ctx, L, R, w === 'storm' || w === 'rain' || w === 'sand' ? 0.75 : 0.5)); }
     out.ambience = cache.get(ak);
   }
-  if (scene.sfx !== false) {
+  if (scene.sfx !== false || timeline.some((e) => e.line.sfx)) {
     const L = new Float32Array(n), R = new Float32Array(n);
-    effects(L, R, timeline);
+    effects(L, R, timeline, scene.sfx !== false);
     out.sfx = toBuffer(ctx, L, R, 0.8);
   }
   if (cache.size > 24) cache.delete(cache.keys().next().value);

@@ -39,24 +39,33 @@ export class Director {
     this.stage.weather.set(scene.weather || 'none');
     for (const p of this.performers.values()) { this.stage.actors.remove(p.root); p.dispose?.(); }
     this.performers.clear();
-    const n = cast.length;
-    const spacing = n > 4 ? 0.95 : 1.15;
-    cast.forEach((id, i) => {
-      const p = built[i];
-      const root = p.root;
-      const x = (i - (n - 1) / 2) * spacing;
-      const z = -Math.abs(x) * 0.35 + 0.3;
-      root.position.set(x, 0, z);
-      p.home = root.position.clone();
-      // يقفون على قوس يواجه نقطة أمامهم
-      p.homeYaw = Math.atan2(-x * 0.9, 2.2);
-      p.setYaw(p.homeYaw);
-      this.stage.actors.add(root);
-      this.performers.set(id, p);
-    });
+    cast.forEach((id, i) => { this.stage.actors.add(built[i].root); this.performers.set(id, built[i]); });
+    this.applyBlocking();
     this.placeSeats();
     this.resetPose();
     return true;
+  }
+
+  // مواقع الوقوف: قوس تلقائي، أو مواقع حدّدها المستخدم في «مواقع الشخصيات»
+  static defaultSpot(i, n) {
+    const spacing = n > 4 ? 0.95 : 1.15;
+    const x = (i - (n - 1) / 2) * spacing;
+    return { x, z: -Math.abs(x) * 0.35 + 0.3 };
+  }
+  applyBlocking() {
+    const b = this.scene?.blocking || {};
+    const ids = [...this.performers.keys()], n = ids.length;
+    const spots = ids.map((id, i) => (b[id] ? { x: b[id].x, z: b[id].z } : Director.defaultSpot(i, n)));
+    const custom = ids.some((id) => b[id]);
+    const cx = spots.reduce((a, p) => a + p.x, 0) / (n || 1), cz = spots.reduce((a, p) => a + p.z, 0) / (n || 1);
+    ids.forEach((id, i) => {
+      const p = this.performers.get(id), { x, z } = spots[i];
+      p.root.position.set(x, 0, z);
+      p.home = p.root.position.clone();
+      // يقفون متجهين نحو نقطة أمام المجموعة؛ أو حيث حدّد المستخدم
+      p.homeYaw = b[id]?.yaw != null ? b[id].yaw : custom ? Math.atan2((cx - x) * 0.9, 2.2 + (cz - z)) : Math.atan2(-x * 0.9, 2.2);
+      p.setYaw(p.homeYaw);
+    });
   }
 
   resetPose() {
