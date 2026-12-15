@@ -1,6 +1,6 @@
 // كاتب القصص بالذكاء الاصطناعي: يحوّل فكرة قصيرة إلى سيناريو كامل (مشاهد، ديكورات، طاقم، حوار
 // بانفعالات وحركات ولقطات) عبر Claude، بمفتاح المستخدم نفسه المحفوظ على جهازه فقط.
-import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS } from '../data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS } from '../data/constants.js';
 import { WEATHERS } from '../engine/weather.js';
 import { PROPS } from '../engine/props.js';
 import { MOODS } from '../audio/music.js';
@@ -55,10 +55,11 @@ function schema(charIds) {
       lighting: { type: 'string', enum: ids(LIGHTINGS) },
       weather: { type: 'string', enum: ids(WEATHERS) },
       seated: { type: 'boolean' },
+      transition: { type: 'string', enum: ids(TRANSITIONS) },
       cast: { type: 'array', items: { type: 'string', enum: charIds } },
       lines: { type: 'array', items: line },
     },
-    required: ['name', 'set', 'music', 'lighting', 'weather', 'seated', 'cast', 'lines'],
+    required: ['name', 'set', 'music', 'lighting', 'weather', 'seated', 'transition', 'cast', 'lines'],
     additionalProperties: false,
   };
   return {
@@ -111,7 +112,12 @@ ${describe(LIGHTINGS)}
 ${describe(PROPS)}
 
 الطقس والأجواء (none في الغالب؛ استخدم الطقس حين يخدم الحبكة أو الجو: مطر للحزن، عاصفة للتشويق، يراعات لليالي الهادئة، قصاصات للاحتفال، ولا تضع مطراً أو ثلجاً داخل الغرف):
-${describe(WEATHERS)}`;
+${describe(WEATHERS)}
+
+الانتقال من نهاية كل مشهد إلى الذي يليه (transition): fade في الغالب، iris للنهايات الكرتونية المرحة، wipe للانتقال إلى مكان آخر، white للأحلام والذكريات، cut للمفاجآت السريعة:
+${describe(TRANSITIONS)}
+
+اللقطة crash (تقريب صادم) مناسبة للحظات المفاجأة والصدمة المضحكة، فلا تكثر منها.`;
 }
 
 function userPrompt({ idea, scenes, linesPerScene, audience, genre, existing }) {
@@ -188,6 +194,7 @@ export function toProject(data, characters) {
     if (s.seated === true) sc.seated = true;
     if (has(LIGHTINGS, s.lighting) && s.lighting !== 'default') sc.lighting = s.lighting;
     if (has(WEATHERS, s.weather) && s.weather !== 'none') sc.weather = s.weather;
+    if (has(TRANSITIONS, s.transition) && s.transition !== 'fade') sc.transition = s.transition;
     sc.lines = lines.map((l) => newLine(l.char, l.text.trim(), {
       emotion: has(EMOTIONS, l.emotion) ? l.emotion : 'neutral',
       action: has(ACTIONS, l.action) ? l.action : 'none',
