@@ -193,3 +193,11 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 .motion-item input:not([type]) , .motion-item select { width: 100%; min-width: 0; }
 .motion-item .meta { opacity: .7; font-size: 12px; white-space: nowrap; }
 @media (max-width: 640px) { .motion-item { grid-template-columns: 1fr auto; } }
+.storyboard .sb-body { max-height: 70vh; overflow: auto; }
+.sb-scene h3 { color: var(--gold); margin: 14px 0 8px; font-size: 16px; }
+.sb-scene h3 small { color: var(--muted, #999); font-weight: 400; font-size: 13px; }
+.sb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.sb-grid figure { margin: 0; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sb-grid img { width: 100%; display: block; }
+.sb-grid figcaption { padding: 6px 8px; font-size: 13px; line-height: 1.6; }
+.sb-grid figcaption span { display: block; opacity: .65; font-size: 12px; }

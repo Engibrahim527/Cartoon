@@ -1,0 +1,12 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1300, height: 860 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+await p.goto('http://localhost:5199/'); await p.waitForTimeout(3500);
+await p.click('#btnProject'); await p.click('text=لوحة القصة');
+await p.waitForSelector('.sb-body', { timeout: 120000 });
+console.log('figs', await p.locator('.sb-grid figure').count());
+await p.waitForTimeout(500);
+await p.screenshot({ path: `${SP}/storyboard.png` });
+await b.close();

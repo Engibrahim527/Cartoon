@@ -676,9 +676,64 @@ function openProjectMenu() {
       h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 مكتبة القصص'),
+      h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('تحميل القصة التجريبية «كنز الجد»؟ سيُستبدل المشروع الحالي.'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
 }
+
+// ---------------- لوحة القصة (Storyboard) ----------------
+// لقطة لكل سطر في منتصفه، مع الحوار والانفعال والحركة واللقطة؛ للمراجعة والطباعة كـ PDF.
+async function openStoryboard() {
+  pause(); sequence = null;
+  const startIdx = sceneIdx, startT = director.time;
+  const bar = h('div');
+  openModal(h('div', {}, h('h2', {}, '🎞 جارٍ رسم لوحة القصة…'), h('div', { class: 'progress' }, bar)));
+  $('#modal').onclick = null;
+  offline = true;
+  const boards = [];
+  const totalLines = project.scenes.reduce((a, sc) => a + sc.lines.length, 0) || 1;
+  let done = 0;
+  try {
+    for (let si = 0; si < project.scenes.length; si++) {
+      sceneIdx = si; await ensureSceneLoaded(true); await prepareTimeline();
+      const frames = [];
+      for (const e of director.timeline) {
+        director.seek(e.start + (e.end - e.start) * 0.55);
+        director.forceCut = true; director.manualCamera = false;
+        for (let k = 0; k < 3; k++) director.update(0, 1 / 30);
+        stage.render(director.time, stage.quality === 'high' ? director.camState.focus : 0);
+        frames.push({ img: stage.canvas.toDataURL('image/jpeg', 0.72), e });
+        bar.style.width = `${(++done / totalLines) * 100}%`;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      boards.push({ sc: project.scenes[si], frames });
+    }
+  } finally {
+    offline = false; sceneIdx = startIdx; await ensureSceneLoaded(true); timelineDirty = true; renderAll();
+    $('#camMode').value = 'director';
+    prepareTimeline().then(() => director.seek(startT));
+  }
+  const setName = (id) => label(SETS, id);
+  const html = (forPrint) => boards.map(({ sc, frames }, si) => `
+    <section class="sb-scene"><h3>${si + 1}. ${esc(sc.name)} <small>${esc(setName(sc.set))}</small></h3><div class="sb-grid">
+    ${frames.map(({ img, e }, i) => `<figure><img src="${img}"><figcaption><b>${i + 1}. ${esc(charById(e.line.char)?.name || '')}:</b> ${esc(e.line.text)}
+      <span>${e.shotType === 'custom' ? '📷 زاوية مخصّصة' : esc(label(SHOTS, e.shotType))} · ${esc(label(EMOTIONS, e.line.emotion))}${e.line.action !== 'none' ? ' · ' + esc(actionLabel(e.line.action)) : ''} · ${(e.end - e.start).toFixed(1)} ث</span></figcaption></figure>`).join('')}
+    </div></section>`).join('');
+  const printDoc = () => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(project.title || 'لوحة القصة')}</title><style>
+    body{font-family:Cairo,Tahoma,sans-serif;margin:18px;color:#111} h1{text-align:center;margin:0 0 4px} .sub{text-align:center;color:#666;margin-bottom:16px}
+    .sb-scene{break-inside:avoid-page;margin-bottom:18px} h3{border-bottom:2px solid #d4a64a;padding-bottom:4px} h3 small{color:#888;font-weight:400}
+    .sb-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px} figure{margin:0;break-inside:avoid;border:1px solid #ddd;border-radius:6px;overflow:hidden}
+    img{width:100%;display:block} figcaption{padding:6px 8px;font-size:12px;line-height:1.6} figcaption span{display:block;color:#777;font-size:11px}
+    </style></head><body><h1>${esc(project.title || '')}</h1><div class="sub">لوحة القصة · ${boards.reduce((a, b) => a + b.frames.length, 0)} لقطة · استوديو حكايا</div>${html(true)}</body></html>`;
+  const frame = h('iframe', { style: 'position:fixed;width:0;height:0;border:0;left:-9999px' });
+  const close = openModal(h('div', { class: 'storyboard' },
+    h('h2', {}, `🎞 لوحة القصة: ${project.title || ''}`),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: () => { document.body.append(frame); frame.srcdoc = printDoc(); frame.onload = () => { frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 2000); }; } }, '🖨 طباعة / حفظ PDF'),
+      h('button', { class: 'btn', onclick: () => download(new Blob([printDoc()], { type: 'text/html' }), `${project.title || 'hakaya'}-storyboard.html`) }, '⬇ تنزيل كصفحة')),
+    (() => { const d = h('div', { class: 'sb-body' }); d.innerHTML = html(false); d.querySelectorAll('figure').forEach((f, i) => { f.style.cursor = 'pointer'; }); return d; })()), { wide: true });
+}
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------------- التصدير ----------------
 const FORMATS = [
@@ -701,6 +756,7 @@ function openExport() {
     h('label', { class: 'field' }, 'الشكل', select(FORMATS, format, (v) => (format = v))),
     h('label', { class: 'field' }, 'الدقة', select([{ id: 1080, label: '1080p — Full HD' }, { id: 720, label: '720p — أسرع' }], res, (v) => (res = +v))),
     offlineSupported() ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.exportCards !== false, onchange: (e) => { settings.exportCards = e.target.checked; saveJSON('hakaya.settings', settings); } }), ' 🎬 شارة بداية بعنوان الفيلم، وشارة نهاية بأسماء الشخصيات وصورها') : null,
+    offlineSupported() ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.exportSrt !== false, onchange: (e) => { settings.exportSrt = e.target.checked; saveJSON('hakaya.settings', settings); } }), ' 📝 ملف ترجمة SRT مع الفيديو (ليوتيوب والترجمة الآلية)') : null,
     offlineSupported() ? h('label', { class: 'field' }, 'اسم الاستوديو أو المؤلف (يظهر في الشارة)', h('input', { value: project.studio || '', placeholder: 'استوديو حكايا', oninput: (e) => { project.studio = e.target.value; persist(); } })) : null,
     browserLines.length ? h('div', { class: 'help', style: 'color:#f3c56c' }, `⚠ ${browserLines.length} سطر تستخدم صوت المتصفح، وهذا الصوت لا يمكن تسجيله داخل الفيديو. لصوت كامل في الفيديو: ولّد الأصوات عبر ElevenLabs أو أرفق تسجيلاتك (🎤).`) : null,
     h('div', { class: 'help' }, offlineSupported()
@@ -749,7 +805,7 @@ async function exportOffline(scope, res, format) {
     const plan = [];
     const cards = settings.exportCards !== false ? await prepareCards(project, charById) : null;
     let total = 0;
-    const clips = [];
+    const clips = [], cues = [];
     if (cards) {
       plan.push({ kind: 'intro', offset: 0, duration: INTRO_DUR, frames: Math.ceil(INTRO_DUR * fps) });
       clips.push({ at: 0, buffer: cardMusic(audioCtx(), 'epic', INTRO_DUR + 0.5, 11), gain: 0.8 });
@@ -758,7 +814,10 @@ async function exportOffline(scope, res, format) {
     for (const idx of indices) {
       sceneIdx = idx; await ensureSceneLoaded(true); await prepareTimeline();
       plan.push({ kind: 'scene', idx, offset: total, duration: director.duration, frames: Math.ceil(director.duration * fps) });
-      for (const e of director.timeline) if (e.media.buffer) clips.push({ at: total + e.start, buffer: e.media.buffer });
+      for (const e of director.timeline) {
+        if (e.media.buffer) clips.push({ at: total + e.start, buffer: e.media.buffer });
+        cues.push({ a: total + e.start, b: total + e.end + 0.15, text: `${charById(e.line.char)?.name || ''}: ${e.line.text}` });
+      }
       for (const c of soundtrackClips(scene(), director)) clips.push({ ...c, at: total });
       total += director.duration;
     }
@@ -806,6 +865,7 @@ async function exportOffline(scope, res, format) {
     });
     if (!cancelled) {
       download(blob, `${project.title || 'hakaya'}.mp4`);
+      if (settings.exportSrt !== false) setTimeout(() => download(new Blob([toSrt(cues)], { type: 'text/plain;charset=utf-8' }), `${project.title || 'hakaya'}.srt`), 800);
       toast(`تم تصدير الفيلم MP4 (${(blob.size / 1e6).toFixed(1)} ميغابايت · ${video}${ac ? ' + ' + ac : ''})`, 6000);
     } else toast('أُلغي التصدير');
   } catch (e) {
@@ -816,6 +876,11 @@ async function exportOffline(scope, res, format) {
     sceneIdx = startIdx; fitCanvasCss(); ensureSceneLoaded(true); timelineDirty = true; renderAll();
     prepareTimeline().then(() => director.seek(0));
   }
+}
+// ملف ترجمة SRT للرفع على يوتيوب (يمكن ترجمته آلياً لكل اللغات)
+function toSrt(cues) {
+  const ts = (t) => { const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
+  return cues.map((c, i) => `${i + 1}\n${ts(c.a)} --> ${ts(c.b)}\n${c.text}\n`).join('\n');
 }
 function mediaFor(line) {
   const ch = charById(line.char) || PRESET_CHARACTERS[0];
