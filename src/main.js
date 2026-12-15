@@ -23,6 +23,7 @@ import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
 import { MOODS, sceneSoundtrack, duckCurve } from './audio/music.js';
 import { STORIES, storyProject } from './data/stories.js';
+import { listMotions, ensureMotions, saveMotion, deleteMotion, renameMotion, isMotion, motionId, motionMeta, MOTION_PREFIX } from './anim/motion.js';
 import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
 
 // ---------------- الحالة ----------------
@@ -93,6 +94,7 @@ director.onLoadError = (def, err) => toast(`⚠ تعذّر تحميل «${def.na
 async function prepareTimeline({ generate = false } = {}) {
   await ensureSceneLoaded();
   const sc = scene();
+  await ensureMotions(sc.lines.filter((l) => isMotion(l.action)).map((l) => motionId(l.action)));
   const media = [];
   for (const line of sc.lines) {
     const ch = charById(line.char) || PRESET_CHARACTERS[0];
@@ -225,7 +227,7 @@ function updateOverlay() {
   }
   document.querySelectorAll('.line').forEach((el) => el.classList.toggle('playing', !!cur && el.dataset.id === cur.line.id));
   const info = $('#lineInfo');
-  const msg = cur ? `🎬 ${label(SHOTS, cur.shotType)} · ${who} · ${label(EMOTIONS, cur.line.emotion)}${cur.line.action !== 'none' ? ' · ' + label(ACTIONS, cur.line.action) : ''}` : director.playing ? '🎬 لقطة تأسيسية' : 'اضغط ▶ لتشغيل المشهد، أو اختر سطراً لمعاينته.';
+  const msg = cur ? `🎬 ${label(SHOTS, cur.shotType)} · ${who} · ${label(EMOTIONS, cur.line.emotion)}${cur.line.action !== 'none' ? ' · ' + actionLabel(cur.line.action) : ''}` : director.playing ? '🎬 لقطة تأسيسية' : 'اضغط ▶ لتشغيل المشهد، أو اختر سطراً لمعاينته.';
   if (info.textContent !== msg) info.textContent = msg;
 }
 function updateTransport() {
@@ -316,6 +318,7 @@ function renderLibrary() {
   root.append(search,
     h('div', { class: 'row-gap', style: 'margin:0 0 10px' },
       h('button', { class: 'btn', style: 'flex:1', onclick: createCharacter }, '＋ شخصية جديدة'),
+      h('button', { class: 'btn', style: 'flex:1', onclick: openMotions }, '🎞 الحركات'),
       h('button', { class: 'btn', style: 'flex:1', title: 'استيراد شخصية احترافية: VRM (من VRoid Studio وغيره) أو GLB بهيكل عظمي (Mixamo، Ready Player Me، Blender)', onclick: importCharacter }, '⬆ استيراد VRM / GLB')),
     grid);
   const fillGrid = () => {
@@ -409,7 +412,7 @@ function renderLines() {
         h('div', { class: 'controls' },
           select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
           select(EMOTIONS, line.emotion, change('emotion'), { title: 'الانفعال' }),
-          select(ACTIONS, line.action, change('action'), { title: 'الحركة' }),
+          select(actionList(), line.action, change('action'), { title: 'الحركة' }),
           select(SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
         h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),
         h('div', { class: 'tools' },
@@ -489,6 +492,46 @@ async function generateAll() {
   busy('جارٍ توليد الأصوات عبر ElevenLabs…');
   try { await prepareTimeline({ generate: true }); toast('تم توليد الأصوات وحفظها على جهازك'); }
   finally { busy(false); }
+}
+
+// ---------------- الحركات المسجّلة ----------------
+const actionList = () => [...ACTIONS, ...listMotions().map((m) => ({ id: MOTION_PREFIX + m.id, label: '🎞 ' + m.name }))];
+const actionLabel = (id) => (isMotion(id) ? '🎞 ' + (motionMeta(motionId(id))?.name || 'حركة محذوفة') : label(ACTIONS, id));
+function openMotions() {
+  const fileIn = h('input', { type: 'file', accept: '.vrma,.fbx,.glb,.gltf', multiple: true, class: 'hidden', onchange: async (e) => {
+    const files = [...e.target.files]; if (!files.length) return;
+    busy('جارٍ تحويل الحركة…');
+    try {
+      const { importMotionFile } = await import('./anim/motionImport.js');
+      let n = 0;
+      for (const f of files) for (const c of await importMotionFile(f)) { await saveMotion(c); n++; }
+      toast(`تمت إضافة ${n} حركة`);
+    } catch (err) { console.error(err); toast('⚠ ' + (err.message || err), 6000); }
+    busy(false); close(); openMotions(); renderLines();
+  } });
+  const list = listMotions();
+  const close = openModal(h('div', {},
+    h('h2', {}, '🎞 الحركات المسجّلة'),
+    h('div', { class: 'help' },
+      'استورد حركات جسم كاملة مسجّلة (رقص، قتال، جري، جلوس، سقوط…) وطبّقها على أي شخصية من قائمة «الحركة» في سطر الحوار.', h('br'),
+      '• ', h('b', {}, 'Mixamo'), ': اختر الحركة ثم Download بصيغة FBX (With Skin أو Without Skin). ', h('br'),
+      '• ', h('b', {}, 'VRMA'), ': حركات VRM Animation من VRoid Hub وBooth وغيرها. ', h('br'),
+      '• ', h('b', {}, 'GLB'), ': أي ملف فيه حركات لهيكل بشري في وضع T أو A.'),
+    list.length ? h('div', { class: 'motion-list' }, list.map((m) => h('div', { class: 'motion-item' },
+      h('input', { value: m.name, onchange: (e) => { renameMotion(m.id, { name: e.target.value }); renderLines(); } }),
+      h('span', { class: 'meta' }, `${m.dur.toFixed(1)} ث · ${m.src.toUpperCase()}`),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.loop, onchange: (e) => { renameMotion(m.id, { loop: e.target.checked }); timelineDirty = true; } }), ' تكرار'),
+      h('select', { title: 'تطبيق على سطر', onchange: (e) => e.target.value !== '' && useMotion(m.id, +e.target.value) },
+        h('option', { value: '' }, '➜ تطبيق على سطر…'),
+        scene().lines.map((l, i) => h('option', { value: i }, `${i + 1}. ${(charById(l.char)?.name || '')}: ${(l.text || '').slice(0, 24)}`))),
+      h('button', { class: 'btn small', title: 'حذف', onclick: async () => { await deleteMotion(m.id); close(); openMotions(); renderLines(); } }, '🗑')))) : h('p', { class: 'help' }, 'لا توجد حركات بعد.'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => fileIn.click() }, '⬆ استيراد حركة (FBX / VRMA / GLB)'), fileIn)), { wide: true });
+  function useMotion(id, i) {
+    const ln = scene().lines[i];
+    if (!ln) return;
+    ln.action = MOTION_PREFIX + id; persist(); timelineDirty = true; renderLines(); close();
+    toast('تم تعيين الحركة للسطر ' + (i + 1));
+  }
 }
 
 // ---------------- مكتبة القصص الجاهزة ----------------

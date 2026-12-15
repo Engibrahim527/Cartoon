@@ -1,6 +1,7 @@
 // شخصيات مستوردة احترافية (VRM من VRoid وغيره، أو GLB بهيكل عظمي مثل Mixamo وReady Player Me وBlender)
 // تُحرَّك بنفس نظام "الممثل": انفعالات، حركات، مشي، نظر، رمش، وحركة شفاه.
 import * as THREE from 'three';
+import { sampleQuat, sampleVec } from '../anim/motion.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, VRMHumanoid } from '@pixiv/three-vrm';
 import { Performer, damp } from './animator.js';
@@ -139,6 +140,7 @@ const EMO_TO_VRM = {
   proud: { happy: 0.45, relaxed: 0.3 }, shy: { happy: 0.3, relaxed: 0.4 },
 };
 const Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), E = new THREE.Euler();
+const V = new THREE.Vector3();
 
 export function createModelActor(inst, def) {
   const { scene, vrm, humanoid } = inst;
@@ -241,6 +243,21 @@ class ModelPerformer extends Performer {
     });
     if (B.neck) B.neck.rotation.set(P.head.x * 0.4, P.head.y * 0.35, P.head.z * 0.4);
     B.head.rotation.set(P.head.x * (B.neck ? 0.6 : 1), P.head.y * (B.neck ? 0.65 : 1), P.head.z * (B.neck ? 0.6 : 1));
+    // مقطع حركة مسجّل: يُطبَّق مباشرة على العظام المعيارية
+    if (P.motion && P.motion.w > 0) {
+      const m = P.motion, w = m.w, flip = this.vrm?.meta?.metaVersion === '0';
+      for (const [name, tr] of Object.entries(m.clip.bones)) {
+        const node = this.hum.getNormalizedBoneNode(name);
+        if (!node) continue;
+        sampleQuat(tr, m.t, Q);
+        if (flip) { Q.x = -Q.x; Q.z = -Q.z; }
+        node.quaternion.slerp(Q, w);
+      }
+      if (m.clip.hips) {
+        const p = sampleVec(m.clip.hips, m.t, V), h = this.hipsRest.y;
+        B.hips.position.y += (h * p.y - h) * w;
+      }
+    }
 
     // الانفعالات
     const want = EMO_TO_VRM[P.emotion] || {};

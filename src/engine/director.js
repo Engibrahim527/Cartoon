@@ -1,5 +1,6 @@
 // المخرج: يضع الممثلين في المشهد، يبني الخط الزمني للحوار، يختار اللقطات ويحرك الكاميرا.
 import * as THREE from 'three';
+import { isMotion, motionId, getMotion } from '../anim/motion.js';
 import { createActor, createActorFallback } from './actors.js';
 import { envAt } from '../audio/voice.js';
 
@@ -154,7 +155,9 @@ export class Director {
         if (p.sitValue(end) > 0) p.sitAt(end - 1, 0);
         p.walkTo(V3(p.home.x + side * 6, 0, p.home.z + 0.4), end, 2.4);
       } else if (act !== 'none') {
-        p.playAction(act, e.start, Math.max(1.6, Math.min(e.end - e.start + 0.3, act === 'nod' || act === 'shake' || act === 'jump' ? 1.6 : 6)));
+        let dur = Math.max(1.6, Math.min(e.end - e.start + 0.3, act === 'nod' || act === 'shake' || act === 'jump' ? 1.6 : 6));
+        if (isMotion(act)) { const c = getMotion(motionId(act)); if (c) dur = c.loop ? Math.max(1.5, e.end - e.start + 0.3) : Math.max(1, c.dur); }
+        p.playAction(act, e.start, dur);
       }
       const env = e.media.env;
       const start = e.start;

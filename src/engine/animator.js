@@ -1,5 +1,6 @@
 // "الممثل": يحرّك الشخصية — تنفّس، رمش، نظر، انفعالات، حركات، مشي، وحركة الشفاه.
 import * as THREE from 'three';
+import { isMotion, motionId, getMotion, sampleQuat, sampleVec, clipTime } from '../anim/motion.js';
 
 const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -26,6 +27,7 @@ const EMO_KEYS = Object.keys(EMO.neutral).concat('browAsym');
 // "main" هو الذراع المستخدم في الحركات بيد واحدة.
 const REST = { ux: 0.05, uz: 0.12, uy: 0, lx: -0.15, lz: 0 };
 const SIT_THIGH = 1.45;
+const MQ = new THREE.Quaternion(), MQ2 = new THREE.Quaternion(), MV = new THREE.Vector3();
 
 // مقعد بسيط يظهر تحت الشخصية الجالسة: وسادة عربية، كرسي خشبي صغير، أو جذع شجرة
 const SEAT_MATS = {};
@@ -181,13 +183,20 @@ export class Performer {
         k = ease(Math.min(lt / 0.35, (this.action.dur - lt) / 0.45, 1));
       } else if (lt > this.action.dur) this.action = null;
     }
+    // مقطع حركة مسجّل (يستبدل الحركات المبرمجة بنعومة)
+    let motion = null;
+    if (act && isMotion(act)) {
+      const clip = getMotion(motionId(act));
+      if (clip) motion = { clip, t: clipTime(clip, lt), w: k };
+      act = null;
+    }
     const speaking = !!this.visemeAt(t);
     // أثناء الكلام بلا حركة محددة: إيماءات يد خفيفة
-    const gestureId = act || (speaking ? 'talk' : null);
+    const gestureId = act || (speaking && !motion ? 'talk' : null);
     const gk = act ? k : speaking ? 0.45 : 0;
 
     // ---- الجذع والتنفّس ----
-    const P = { act, k, lt, walking, walkPhase, emotion: this.emotion, e };
+    const P = { act, k, lt, walking, walkPhase, emotion: this.emotion, e, motion };
     P.breath = Math.sin(t * 1.6 * e.energy + s) * 0.5 + 0.5;
     P.sway = Math.sin(t * 0.5 + s) * 0.015;
     let lean = e.lean;
@@ -283,6 +292,44 @@ export class Performer {
     this.applyPose(P, t, dt);
   }
 
+  // ---- تطبيق مقطع الحركة على الهيكل المبني بالكود ----
+  motionBones() {
+    if (this._mb) return this._mb;
+    const r = this.rig;
+    const down = (side) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(side, 0, 0), new THREE.Vector3(0, -1, 0));
+    const arm = (a) => ({ up: a.upper, low: a.lower, down: down(a.side), downInv: down(a.side).invert() });
+    const R = r.arms.find((a) => a.side < 0), L = r.arms.find((a) => a.side > 0);
+    const legR = r.legs[0], legL = r.legs[1];
+    return (this._mb = {
+      hips: r.hips, spine: r.spine, chest: r.chest, neck: r.neck, head: r.head, hipsRestY: r.hips.position.y,
+      leftUpperLeg: legL.upper, leftLowerLeg: legL.lower, rightUpperLeg: legR.upper, rightLowerLeg: legR.lower,
+      armL: arm(L), armR: arm(R),
+    });
+  }
+  applyMotion(P) {
+    const m = P.motion; if (!m || m.w <= 0) return;
+    const B = this.motionBones(), c = m.clip, w = m.w;
+    const s = (name, node) => { const tr = c.bones[name]; if (tr && node) node.quaternion.slerp(sampleQuat(tr, m.t, MQ), w); };
+    s('hips', B.hips); s('spine', B.spine); s('neck', B.neck); s('head', B.head);
+    if (B.chest) {
+      const a = c.bones.chest, b = c.bones.upperChest;
+      if (a || b) {
+        MQ2.identity(); if (a) MQ2.multiply(sampleQuat(a, m.t, MQ)); if (b) MQ2.multiply(sampleQuat(b, m.t, MQ));
+        B.chest.quaternion.slerp(MQ2, w);
+      }
+    }
+    for (const n of ['leftUpperLeg', 'leftLowerLeg', 'rightUpperLeg', 'rightLowerLeg']) s(n, B[n]);
+    for (const [side, A] of [['left', B.armL], ['right', B.armR]]) {
+      const up = c.bones[side + 'UpperArm'], low = c.bones[side + 'LowerArm'];
+      if (up) A.up.quaternion.slerp(sampleQuat(up, m.t, MQ).multiply(A.downInv), w);
+      if (low) A.low.quaternion.slerp(MQ2.copy(A.down).multiply(sampleQuat(low, m.t, MQ)).multiply(A.downInv), w);
+    }
+    if (c.hips) {
+      const p = sampleVec(c.hips, m.t, MV), y0 = B.hipsRestY;
+      B.hips.position.y += (y0 * p.y - y0) * w;
+    }
+  }
+
   // تطبيق الوضعية على هيكل الشخصية المبنية بالكود
   applyPose(P) {
     const r = this.rig, e = P.e;
@@ -312,6 +359,7 @@ export class Performer {
       b.position.y = r.hs * 1.08 + r.eyeR * 1.35 + (e.browUp + asym * 0.5) * r.eyeR * 0.6 + (P.vis ? P.vis.open * r.eyeR * 0.15 : 0);
     });
     this.applyMouth(e.smile);
+    this.applyMotion(P);
   }
 
   applyMouth(smile) {
