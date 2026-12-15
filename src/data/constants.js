@@ -138,3 +138,12 @@ export const LIGHTINGS = [
   { id: 'night', label: '🌙 ليل' },
   { id: 'dramatic', label: '🎭 إضاءة درامية' },
 ];
+
+// انتقالات بين المشاهد (نهاية المشهد وبداية الذي يليه)
+export const TRANSITIONS = [
+  { id: 'fade', label: '⬛ تلاشٍ إلى الأسود' },
+  { id: 'iris', label: '⭕ دائرة كرتونية' },
+  { id: 'wipe', label: '➡ مسح جانبي' },
+  { id: 'white', label: '⬜ وميض أبيض (حلم/ذكرى)' },
+  { id: 'cut', label: '✂ قطع مباشر' },
+];

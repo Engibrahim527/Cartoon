@@ -7,7 +7,7 @@ export class Recorder {
     this.out = document.createElement('canvas');
     this.out.width = w; this.out.height = h;
     this.ctx = this.out.getContext('2d');
-    this.subtitle = null; this.title = null; this.titleAlpha = 0; this.fade = 0;
+    this.subtitle = null; this.title = null; this.titleAlpha = 0; this.fade = 0; this.fadeKind = 'fade';
   }
   start() {
     const video = this.out.captureStream(30);
@@ -42,7 +42,7 @@ export class Recorder {
       });
       ctx.restore();
     }
-    if (this.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${this.fade})`; ctx.fillRect(0, 0, W, H); }
+    drawTransition(ctx, W, H, this.fadeKind, this.fade);
   }
   stop() {
     return new Promise((res) => {
@@ -65,4 +65,27 @@ export function download(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// رسم الانتقال: a من 0 (صورة كاملة) إلى 1 (مغطاة بالكامل)
+export function drawTransition(ctx, W, H, kind = 'fade', a = 0) {
+  if (!(a > 0.001) || kind === 'cut') return;
+  a = Math.min(1, a);
+  ctx.save();
+  if (kind === 'iris') {
+    const R = Math.hypot(W, H) / 2, r = R * (1 - a) ** 1.3;
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.rect(0, 0, W, H);
+    ctx.arc(W / 2, H * 0.45, Math.max(0, r), 0, Math.PI * 2, true); ctx.fill('evenodd');
+    if (r > 2) { ctx.strokeStyle = 'rgba(243,197,108,.55)'; ctx.lineWidth = Math.max(2, W / 320); ctx.beginPath(); ctx.arc(W / 2, H * 0.45, r, 0, Math.PI * 2); ctx.stroke(); }
+  } else if (kind === 'wipe') {
+    const x = W * (1 - a) - W * 0.12;
+    const g = ctx.createLinearGradient(x, 0, x + W * 0.12, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, '#000');
+    ctx.fillStyle = g; ctx.fillRect(x, 0, W * 0.12 + 1, H);
+    ctx.fillStyle = '#000'; ctx.fillRect(x + W * 0.12, 0, W, H);
+  } else {
+    ctx.fillStyle = kind === 'white' ? `rgba(255,250,240,${a})` : `rgba(0,0,0,${a})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.restore();
 }

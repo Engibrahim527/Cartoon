@@ -8,7 +8,7 @@ import './styles.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Stage } from './engine/stage.js';
 import { Director } from './engine/director.js';
-import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, label } from './data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
 import {
   loadProject, saveProject, sampleProject, newScene, newLine, uid,
@@ -20,7 +20,7 @@ import { h, $, select, openModal, toast, confirmDialog } from './ui/dom.js';
 import { portraitAsync } from './ui/portraits.js';
 import { importModelFile } from './ui/modelImport.js';
 import { openCharacterEditor } from './ui/characterEditor.js';
-import { Recorder, download } from './export/recorder.js';
+import { Recorder, download, drawTransition } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
 import { prepareCards, drawIntro, drawCredits, INTRO_DUR, creditsDur } from './export/cards.js';
 import { MOODS, sceneSoundtrack, duckCurve, cardMusic } from './audio/music.js';
@@ -189,6 +189,32 @@ function nextInSequence() {
   setTimeout(() => sequence === sq && startSequenceScene(), 350);
 }
 
+// معاينة الانتقالات بين المشاهد أثناء تشغيل الفيلم كاملاً
+const fxCanvas = document.createElement('canvas'); fxCanvas.className = 'fx-layer';
+document.getElementById('frame').append(fxCanvas);
+let fxShown = false;
+function drawPreviewTransition() {
+  let a = 0, kind = 'fade';
+  const sq = sequence;
+  if (sq && !recorder && director.duration) {
+    const t = director.time, d = director.duration;
+    const prev = sq.pos > 0 ? project.scenes[sq.indices[sq.pos - 1]] : null;
+    const inK = prev?.transition || 'fade', outK = project.scenes[sceneIdx]?.transition || 'fade';
+    const last = sq.pos >= sq.indices.length - 1;
+    const tin = inK === 'iris' ? 0.8 : 0.6, tout = outK === 'iris' ? 0.8 : 0.5;
+    if (!director.playing && t < 0.05 && sq.pos > 0) { a = 1; kind = inK; }
+    else if (t < tin && sq.pos > 0) { a = 1 - t / tin; kind = inK; }
+    else if (t > d - tout && !last) { a = Math.min(1, (t - (d - tout)) / tout); kind = outK; }
+    else if (t >= d - 0.01 && !last) { a = 1; kind = outK; }
+  }
+  if (a <= 0.001 || kind === 'cut') { if (fxShown) { fxCanvas.getContext('2d').clearRect(0, 0, fxCanvas.width, fxCanvas.height); fxShown = false; } return; }
+  const r = fxCanvas.getBoundingClientRect();
+  const W = Math.round(r.width), H = Math.round(r.height);
+  if (fxCanvas.width !== W || fxCanvas.height !== H) { fxCanvas.width = W; fxCanvas.height = H; }
+  const ctx = fxCanvas.getContext('2d'); ctx.clearRect(0, 0, W, H);
+  drawTransition(ctx, W, H, kind, a); fxShown = true;
+}
+
 // ---------------- الحلقة الرئيسية ----------------
 let last = performance.now();
 let fadeOut = 0;
@@ -205,8 +231,10 @@ function loop(now) {
   if (controls.enabled) controls.update();
   stage.render(director.time + (director.idle || 0), stage.quality === 'high' ? director.camState.focus : 0);
   updateOverlay();
+  drawPreviewTransition();
   if (recorder) {
     recorder.fade = fadeOut > 0 ? fadeOut : director.time < 0.6 ? 1 - director.time / 0.6 : 0;
+    recorder.fadeKind = project.scenes[sceneIdx]?.transition || 'fade';
     fadeOut = Math.max(0, fadeOut - dt * 2.5);
     recorder.frame();
     const p = $('#recProgress'); if (p && sequence) p.style.width = `${((sequence.pos + director.time / director.duration) / sequence.indices.length) * 100}%`;
@@ -299,6 +327,7 @@ function renderScenes() {
     h('label', { class: 'field' }, 'اسم المشهد', h('input', { value: sc.name, onchange: (e) => { sc.name = e.target.value; persist(); renderScenes(); } })),
     h('label', { class: 'field' }, 'الديكور', select(SETS, sc.set, (v) => { sc.set = v; persist(); ensureSceneLoaded(); renderScenes(); })),
     h('label', { class: 'field' }, 'الإضاءة ووقت اليوم', select(LIGHTINGS, sc.lighting || 'default', (v) => { sc.lighting = v; persist(); const w = stage.weather.mode; stage.weather.clear(); stage.setLighting(v); stage.weather.set(w); })),
+    h('label', { class: 'field' }, 'الانتقال إلى المشهد التالي', select(TRANSITIONS, sc.transition || 'fade', (v) => { sc.transition = v; persist(); })),
     h('label', { class: 'field' }, 'الطقس والأجواء', select(WEATHERS, sc.weather || 'none', (v) => { sc.weather = v; persist(); timelineDirty = true; stage.weather.set(v); })),
     h('div', { class: 'section-title' }, 'الموسيقى والصوت'),
     h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; })),
@@ -895,7 +924,13 @@ async function exportOffline(scope, res, format) {
       const t = director.time, d = plan[k].duration;
       stage.render(t, stage.quality === 'high' ? director.camState.focus : 0);
       updateOverlay();
-      comp.fade = t < 0.6 ? 1 - t / 0.6 : t > d - 0.5 ? Math.min(1, (t - (d - 0.5)) / 0.5) : 0;
+      const inK = (k > 0 && plan[k - 1].kind === 'scene' ? project.scenes[plan[k - 1].idx].transition : null) || 'fade';
+      const outK = project.scenes[plan[k].idx].transition || 'fade';
+      const lastScene = !plan.slice(k + 1).some((p) => p.kind === 'scene');
+      const tin = inK === 'iris' ? 0.8 : 0.6, tout = outK === 'iris' ? 0.8 : 0.5;
+      if (t < tin && inK !== 'cut') { comp.fade = 1 - t / tin; comp.fadeKind = inK; }
+      else if (t > d - tout && (outK !== 'cut' || lastScene)) { comp.fade = Math.min(1, (t - (d - tout)) / tout); comp.fadeKind = lastScene && outK === 'cut' ? 'fade' : outK; }
+      else comp.fade = 0;
       comp.frame();
       return comp.out;
     };
