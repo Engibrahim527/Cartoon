@@ -11,7 +11,7 @@ import { Director } from './engine/director.js';
 import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, SFX, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
 import {
-  loadProject, saveProject, sampleProject, newScene, newLine, uid,
+  loadProject, saveProject, sampleProject, newScene, newLine, uid, listFilms, loadFilm, deleteFilm, setFilmThumb,
   loadCustomCharacters, saveCustomCharacters, allCharacters, parseScreenplay, screenplayText, BUILTIN_CHARACTERS,
 } from './data/project.js';
 import { loadJSON, saveJSON, idbSet } from './data/storage.js';
@@ -611,16 +611,15 @@ function openMotions() {
 function openStoryLibrary() {
   const load = async (st) => {
     close();
-    if (project.scenes.some((sc) => sc.lines.length) && !(await confirmDialog(`فتح «${st.title}» سيستبدل المشروع الحالي (يمكنك التراجع بـ ↶).`))) return;
-    project = storyProject(st.id, characters); sceneIdx = 0;
-    persist(); mediaCache.clear(); timelineDirty = true; ensureSceneLoaded(true); renderAll(); toast('📖 ' + st.title);
+    if (project.scenes.some((sc) => sc.lines.length) && !(await confirmDialog(`فتح «${st.title}» كفيلم جديد؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».`))) return;
+    mediaCache.clear(); switchProject(storyProject(st.id, characters)); toast('📖 ' + st.title);
   };
   const close = openModal(h('div', {},
     h('h2', {}, '📚 مكتبة القصص'),
     h('div', { class: 'help' }, 'أفلام قصيرة جاهزة للمشاهدة والتعديل والتصدير. استخدمها نقطة انطلاق لقصصك.'),
     h('div', { class: 'story-grid' },
       [{ id: 'sample', icon: '🗺', title: 'كنز الجد', audience: 'العائلة كلها', logline: 'الجد يكشف لأحفاده سرّ خريطة قديمة مخبأة في البيت.' }, ...STORIES].map((st) =>
-        h('button', { class: 'story-card', onclick: () => st.id === 'sample' ? (close(), confirmDialog('تحميل «كنز الجد»؟ سيُستبدل المشروع الحالي.').then((ok) => { if (ok) { project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } })) : load(st) },
+        h('button', { class: 'story-card', onclick: () => st.id === 'sample' ? (close(), confirmDialog('فتح «كنز الجد» كفيلم جديد؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».').then((ok) => { if (ok) { project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } })) : load(st) },
           h('span', { class: 'icon' }, st.icon), h('b', {}, st.title), h('span', { class: 'aud' }, st.audience), h('span', { class: 'log' }, st.logline)))),
     h('div', { class: 'actions' }, h('button', { class: 'btn ai', onclick: () => { close(); openStoryWriter(); } }, '✨ أو اكتب قصة جديدة بالذكاء الاصطناعي'))), { wide: true });
 }
@@ -654,7 +653,7 @@ function openStoryWriter() {
     field('أين تُوضع القصة؟', select([{ id: 'new', label: 'فيلم جديد (يستبدل المشروع الحالي)' }, { id: 'append', label: 'تكملة الفيلم الحالي (مشاهد جديدة بعده)' }], o.mode, (v) => (o.mode = v))),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
       Object.assign(aiPrefs, o); saveJSON('hakaya.ai', aiPrefs);
-      if (o.mode === 'new' && project.scenes.some((sc) => sc.lines.length) && !(await confirmDialog('سيُستبدل المشروع الحالي بالقصة الجديدة. احفظه أولاً من 📁 المشروع إن أردت الاحتفاظ به.'))) return;
+      if (o.mode === 'new' && project.scenes.some((sc) => sc.lines.length) && !(await confirmDialog('ستُفتح القصة الجديدة كفيلم جديد، وفيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return;
       close(); runStoryWriter(o);
     } }, '✨ اكتب القصة'))));
 }
@@ -733,7 +732,7 @@ function openProjectMenu() {
       const data = JSON.parse(await e.target.files[0].text());
       if (!data.scenes) throw new Error();
       if (data.characters) { const list = loadCustomCharacters().filter((c) => !data.characters.some((d) => d.id === c.id)); saveCustomCharacters([...list, ...data.characters]); characters = allCharacters(); }
-      delete data.characters;
+      delete data.characters; delete data.fid;
       project = data; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); close(); toast('تم فتح المشروع');
     } catch { toast('ملف غير صالح'); }
   } });
@@ -744,12 +743,50 @@ function openProjectMenu() {
       h('button', { class: 'btn accent', onclick: () => { close(); openStoryWriter(); } }, '✨ قصة بالذكاء الاصطناعي'),
       h('button', { class: 'btn primary', onclick: () => download(new Blob([JSON.stringify({ ...project, characters: loadCustomCharacters() }, null, 2)], { type: 'application/json' }), `${project.title || 'hakaya'}.json`) }, '⬇ حفظ المشروع كملف'),
       h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
-      h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
+      h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
+      h('button', { class: 'btn', onclick: () => { close(); openFilms(); } }, '🎬 أفلامي'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 مكتبة القصص'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
       h('button', { class: 'btn', onclick: () => { close(); runTour(); } }, '🧭 جولة تعريفية'),
-      h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('تحميل القصة التجريبية «كنز الجد»؟ سيُستبدل المشروع الحالي.'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
+      h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('فتح القصة التجريبية «كنز الجد»؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
+}
+
+// ---------------- أفلامي ----------------
+function snapThumb() {
+  try {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    const src = stage.canvas, sw = src.width, sh = src.height, r = Math.min(sw / 16, sh / 9);
+    c.getContext('2d').drawImage(src, (sw - r * 16) / 2, (sh - r * 9) / 2, r * 16, r * 9, 0, 0, 320, 180);
+    if (project.fid) setFilmThumb(project.fid, c.toDataURL('image/jpeg', 0.6));
+  } catch {}
+}
+function switchProject(p) {
+  persist(); snapThumb();
+  project = p; sceneIdx = 0; undoStack.length = 0; redoStack.length = 0; lastSaved = '';
+  persist(); timelineDirty = true; ensureSceneLoaded(true); renderAll();
+  prepareTimeline().then(() => director.seek(0));
+}
+function openFilms() {
+  pause(); persist(); snapThumb();
+  const films = listFilms();
+  const when = (t) => new Date(t).toLocaleDateString('ar', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const card = (f) => h('div', { class: 'film-card' + (f.id === project.fid ? ' current' : '') },
+    h('button', { class: 'film-thumb', title: 'فتح', onclick: () => { if (f.id === project.fid) return close(); const p = loadFilm(f.id); if (!p) return toast('تعذّر فتح الفيلم'); close(); switchProject(p); toast(`🎬 ${p.title}`); } },
+      f.thumb ? h('img', { src: f.thumb, alt: '' }) : h('div', { class: 'film-ph' }, '🎬'),
+      f.id === project.fid ? h('span', { class: 'film-badge' }, 'مفتوح الآن') : null),
+    h('div', { class: 'film-meta' }, h('b', {}, f.title), h('span', {}, `${f.scenes} مشاهد · ${f.lines} سطر`), h('span', {}, when(f.updated))),
+    h('div', { class: 'film-tools' },
+      h('button', { class: 'btn small', title: 'نسخة مكرّرة', onclick: () => { const p = loadFilm(f.id); if (!p) return; delete p.fid; p.title += ' (نسخة)'; close(); switchProject(p); toast('أُنشئت نسخة'); } }, '⧉ نسخ'),
+      f.id !== project.fid ? h('button', { class: 'btn small', title: 'حذف', onclick: async () => { if (!(await confirmDialog(`حذف «${f.title}» نهائياً؟`))) return openFilms(); deleteFilm(f.id); openFilms(); } }, '🗑') : null));
+  const close = openModal(h('div', {},
+    h('h2', {}, '🎬 أفلامي'),
+    h('div', { class: 'help' }, 'كل أفلامك محفوظة هنا تلقائياً في هذا المتصفح. افتح أي فيلم للمتابعة، أو ابدأ فيلماً جديداً دون أن تفقد شيئاً.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: () => { close(); switchProject({ title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }); } }, '＋ فيلم جديد'),
+      h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 ابدأ من قصة جاهزة'),
+      h('button', { class: 'btn ai', onclick: () => { close(); openStoryWriter(); } }, '✨ اكتب بالذكاء الاصطناعي')),
+    h('div', { class: 'film-grid' }, films.map(card))), { wide: true });
 }
 
 // ---------------- لوحة القصة (Storyboard) ----------------

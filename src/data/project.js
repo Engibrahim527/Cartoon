@@ -34,7 +34,20 @@ export function sampleProject() {
 }
 
 export function loadProject() { return loadJSON('hakaya.project', null) || sampleProject(); }
-export function saveProject(p) { saveJSON('hakaya.project', p); }
+export function saveProject(p) {
+  if (!p.fid) p.fid = uid();
+  saveJSON('hakaya.project', p);
+  // «أفلامي»: كل فيلم محفوظ في خانته، فلا يضيع شيء عند فتح فيلم آخر
+  saveJSON('hakaya.film.' + p.fid, p);
+  const list = listFilms().filter((f) => f.id !== p.fid);
+  const old = listFilms().find((f) => f.id === p.fid);
+  list.unshift({ id: p.fid, title: p.title || 'بلا عنوان', updated: Date.now(), scenes: p.scenes.length, lines: p.scenes.reduce((a, s) => a + s.lines.length, 0), thumb: old?.thumb || null });
+  saveJSON('hakaya.films', list);
+}
+export function listFilms() { return loadJSON('hakaya.films', []); }
+export function loadFilm(id) { return loadJSON('hakaya.film.' + id, null); }
+export function deleteFilm(id) { localStorage.removeItem('hakaya.film.' + id); saveJSON('hakaya.films', listFilms().filter((f) => f.id !== id)); }
+export function setFilmThumb(id, thumb) { const list = listFilms(); const f = list.find((x) => x.id === id); if (f) { f.thumb = thumb; saveJSON('hakaya.films', list); } }
 export function loadCustomCharacters() { return loadJSON('hakaya.characters', []); }
 export function saveCustomCharacters(list) { saveJSON('hakaya.characters', list); }
 export function allCharacters() {
