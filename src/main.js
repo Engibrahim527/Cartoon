@@ -21,7 +21,8 @@ import { importModelFile } from './ui/modelImport.js';
 import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
-import { MOODS, sceneSoundtrack, duckCurve } from './audio/music.js';
+import { prepareCards, drawIntro, drawCredits, INTRO_DUR, creditsDur } from './export/cards.js';
+import { MOODS, sceneSoundtrack, duckCurve, cardMusic } from './audio/music.js';
 import { STORIES, storyProject } from './data/stories.js';
 import { WEATHERS } from './engine/weather.js';
 import { listMotions, ensureMotions, saveMotion, deleteMotion, renameMotion, isMotion, motionId, motionMeta, MOTION_PREFIX } from './anim/motion.js';
@@ -697,6 +698,8 @@ function openExport() {
     h('label', { class: 'field' }, 'ما الذي تريد تصديره؟', select([{ id: 'all', label: `الفيلم كاملاً (${project.scenes.length} مشاهد)` }, { id: 'scene', label: `المشهد الحالي فقط: ${scene().name}` }], scope, (v) => (scope = v))),
     h('label', { class: 'field' }, 'الشكل', select(FORMATS, format, (v) => (format = v))),
     h('label', { class: 'field' }, 'الدقة', select([{ id: 1080, label: '1080p — Full HD' }, { id: 720, label: '720p — أسرع' }], res, (v) => (res = +v))),
+    offlineSupported() ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.exportCards !== false, onchange: (e) => { settings.exportCards = e.target.checked; saveJSON('hakaya.settings', settings); } }), ' 🎬 شارة بداية بعنوان الفيلم، وشارة نهاية بأسماء الشخصيات وصورها') : null,
+    offlineSupported() ? h('label', { class: 'field' }, 'اسم الاستوديو أو المؤلف (يظهر في الشارة)', h('input', { value: project.studio || '', placeholder: 'استوديو حكايا', oninput: (e) => { project.studio = e.target.value; persist(); } })) : null,
     browserLines.length ? h('div', { class: 'help', style: 'color:#f3c56c' }, `⚠ ${browserLines.length} سطر تستخدم صوت المتصفح، وهذا الصوت لا يمكن تسجيله داخل الفيديو. لصوت كامل في الفيديو: ولّد الأصوات عبر ElevenLabs أو أرفق تسجيلاتك (🎤).`) : null,
     h('div', { class: 'help' }, offlineSupported()
       ? 'يُصيَّر الفيلم إطاراً بإطار بمعدل 30 إطاراً في الثانية إلى ملف MP4، فيخرج سلساً ومتزامناً حتى على الأجهزة البطيئة. أبقِ الصفحة مفتوحة حتى ينتهي.'
@@ -742,14 +745,26 @@ async function exportOffline(scope, res, format) {
   try {
     // ١) تجهيز كل المشاهد لمعرفة المدد وجمع الأصوات
     const plan = [];
+    const cards = settings.exportCards !== false ? await prepareCards(project, charById) : null;
     let total = 0;
     const clips = [];
+    if (cards) {
+      plan.push({ kind: 'intro', offset: 0, duration: INTRO_DUR, frames: Math.ceil(INTRO_DUR * fps) });
+      clips.push({ at: 0, buffer: cardMusic(audioCtx(), 'epic', INTRO_DUR + 0.5, 11), gain: 0.8 });
+      total = INTRO_DUR;
+    }
     for (const idx of indices) {
       sceneIdx = idx; await ensureSceneLoaded(true); await prepareTimeline();
-      plan.push({ idx, offset: total, duration: director.duration, frames: Math.ceil(director.duration * fps) });
+      plan.push({ kind: 'scene', idx, offset: total, duration: director.duration, frames: Math.ceil(director.duration * fps) });
       for (const e of director.timeline) if (e.media.buffer) clips.push({ at: total + e.start, buffer: e.media.buffer });
       for (const c of soundtrackClips(scene(), director)) clips.push({ ...c, at: total });
       total += director.duration;
+    }
+    if (cards) {
+      const cd = creditsDur(cards.cast.length);
+      plan.push({ kind: 'credits', offset: total, duration: cd, frames: Math.ceil(cd * fps) });
+      clips.push({ at: total, buffer: cardMusic(audioCtx(), 'warm', cd + 0.5, 23), gain: 0.8 });
+      total += cd;
     }
     const audio = clips.length ? await mixAudio(clips, total) : null;
     // ٢) التصيير إطاراً بإطار
@@ -760,6 +775,11 @@ async function exportOffline(scope, res, format) {
     let cur = -1, base = 0;
     const renderFrame = async (i) => {
       let k = 0; while (k < plan.length - 1 && i >= plan[k].frames + plan.slice(0, k).reduce((a, p) => a + p.frames, 0)) k++;
+      if (plan[k].kind !== 'scene') {
+        const f0 = plan.slice(0, k).reduce((a, p) => a + p.frames, 0), tt = (i - f0) / fps;
+        (plan[k].kind === 'intro' ? drawIntro : drawCredits)(comp.ctx, W, H, tt, cards);
+        return comp.out;
+      }
       if (k !== cur) {
         cur = k; base = plan.slice(0, k).reduce((a, p) => a + p.frames, 0);
         sceneIdx = plan[k].idx; await ensureSceneLoaded(true);

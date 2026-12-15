@@ -403,3 +403,12 @@ export function duckCurve(timeline, base, duck = 0.35) {
   }
   return pts;
 }
+
+// موسيقى قصيرة لشارة البداية أو النهاية
+export function cardMusic(ctx, mood, dur, seed = 7) {
+  const n = Math.ceil(dur * SR), L = new Float32Array(n), R = new Float32Array(n);
+  compose(L, R, mood, dur, seed);
+  const fi = SR * 0.6, fo = SR * 1.6;
+  for (let i = 0; i < n; i++) { const f = Math.min(1, i / fi, (n - i) / fo); L[i] *= f; R[i] *= f; }
+  return toBuffer(ctx, L, R, 0.85);
+}
