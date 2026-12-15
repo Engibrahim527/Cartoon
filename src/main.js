@@ -14,7 +14,7 @@ import {
   loadProject, saveProject, sampleProject, newScene, newLine, uid, listFilms, loadFilm, deleteFilm, setFilmThumb,
   loadCustomCharacters, saveCustomCharacters, allCharacters, parseScreenplay, screenplayText, BUILTIN_CHARACTERS,
 } from './data/project.js';
-import { loadJSON, saveJSON, idbSet } from './data/storage.js';
+import { loadJSON, saveJSON, idbSet, idbGet } from './data/storage.js';
 import { prepareLine, playBuffer, stopAllAudio, speakBrowser, audioCtx, hasBrowserArabic } from './audio/voice.js';
 import { h, $, select, openModal, toast, confirmDialog } from './ui/dom.js';
 import { portraitAsync } from './ui/portraits.js';
@@ -119,8 +119,28 @@ async function prepareTimeline({ generate = false } = {}) {
   }
   director.buildTimeline(media);
   director.soundtrack = sceneSoundtrack(audioCtx(), sc, director.timeline, director.duration);
+  if (sc.musicFile) { const b = await customMusic(sc.musicFile.key, director.duration); if (b) director.soundtrack.music = b; }
   timelineDirty = false;
   renderLineBadges();
+}
+
+// موسيقى يرفعها المستخدم: تُكرَّر لتغطي المشهد مع دخول وخروج ناعمين
+const musicDecoded = new Map();
+async function customMusic(key, dur) {
+  try {
+    let src = musicDecoded.get(key);
+    if (!src) { const bytes = await idbGet(key); if (!bytes) return null; src = await audioCtx().decodeAudioData(bytes.slice(0)); musicDecoded.set(key, src); }
+    const sr = src.sampleRate, n = Math.max(1, Math.ceil(dur * sr));
+    const out = audioCtx().createBuffer(src.numberOfChannels, n, sr);
+    for (let c = 0; c < src.numberOfChannels; c++) {
+      const a = src.getChannelData(c), o = out.getChannelData(c);
+      for (let i = 0; i < n; i++) o[i] = a[i % a.length];
+      const fi = Math.min(n, sr * 0.4), fo = Math.min(n, sr * 2);
+      for (let i = 0; i < fi; i++) o[i] *= i / fi;
+      for (let i = 0; i < fo; i++) o[n - 1 - i] *= i / fo;
+    }
+    return out;
+  } catch (e) { console.error(e); toast('⚠ تعذّرت قراءة ملف الموسيقى'); return null; }
 }
 
 // الموسيقى والأجواء والمؤثرات كمقاطع تبدأ مع المشهد
@@ -310,6 +330,23 @@ function busy(msg) {
   b.classList.remove('hidden'); $('span', b).textContent = msg;
 }
 
+function musicFileRow(sc) {
+  const fileIn = h('input', { type: 'file', accept: 'audio/*,.mp3,.m4a,.wav,.ogg', class: 'hidden', onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    if (f.size > 25e6) return toast('الملف كبير جداً (الحد ٢٥ ميغابايت)');
+    const key = 'music:' + uid();
+    await idbSet(key, await f.arrayBuffer());
+    sc.musicFile = { key, name: f.name.replace(/\.[^.]+$/, '') };
+    persist(); timelineDirty = true; renderScenes(); toast('🎵 ستُعزف موسيقاك في هذا المشهد');
+  } });
+  return h('div', { class: 'row-gap music-file' },
+    sc.musicFile
+      ? [h('span', { class: 'chip' }, '🎵 ', sc.musicFile.name), h('button', { class: 'btn small', title: 'العودة للموسيقى المؤلَّفة', onclick: () => { delete sc.musicFile; persist(); timelineDirty = true; renderScenes(); } }, '✕')]
+      : h('button', { class: 'btn small', onclick: () => fileIn.click() }, '🎵 ارفع موسيقاك الخاصة'),
+    fileIn,
+    sc.musicFile ? null : h('span', { class: 'help' }, 'MP3 أو WAV؛ تتكرر لتغطي المشهد'));
+}
+
 // ---------------- مواقع الشخصيات (خريطة من الأعلى) ----------------
 function blockingMap(sc) {
   const X0 = -3.6, X1 = 3.6, Z0 = -2.4, Z1 = 2.4;
@@ -389,7 +426,8 @@ function renderScenes() {
     h('label', { class: 'field' }, 'الانتقال إلى المشهد التالي', select(TRANSITIONS, sc.transition || 'fade', (v) => { sc.transition = v; persist(); })),
     h('label', { class: 'field' }, 'الطقس والأجواء', select(WEATHERS, sc.weather || 'none', (v) => { sc.weather = v; persist(); timelineDirty = true; stage.weather.set(v); })),
     h('div', { class: 'section-title' }, 'الموسيقى والصوت'),
-    h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; })),
+    h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; }, sc.musicFile ? { disabled: true } : {})),
+    musicFileRow(sc),
     h('label', { class: 'field' }, 'مستوى الموسيقى', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sc.musicVol ?? 0.55, onchange: (e) => { sc.musicVol = +e.target.value; persist(); } })),
     h('div', { class: 'row-gap', style: 'flex-wrap:wrap' },
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!sc.seated, onchange: (e) => { sc.seated = e.target.checked; persist(); timelineDirty = true; prepareTimeline().then(() => director.seek(director.time)); } }), ' الشخصيات جالسة'),

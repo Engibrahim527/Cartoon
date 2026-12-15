@@ -1,0 +1,14 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+p.on('console', m => { if (m.type()==='error') console.log('ERR', m.text().slice(0,300)); });
+await p.goto('http://localhost:5199/'); await p.waitForTimeout(4000);
+await p.click('[data-tab="scenes"]').catch(()=>{});
+await p.setInputFiles('.music-file input[type=file]', SP + '/tone.mp3'); await p.waitForTimeout(800);
+console.log('chip', await p.locator('.music-file .chip').textContent());
+await p.click('#btnPlay'); await p.waitForTimeout(3000); await p.click('#btnToggle').catch(()=>{});
+console.log(await p.evaluate(() => { const d = window.__hakaya.director, m = d.soundtrack.music; const a = m.getChannelData(0); let e = 0; for (let i = 0; i < a.length; i += 100) e += a[i] * a[i]; return `music ${m.duration.toFixed(2)}s scene ${d.duration.toFixed(2)}s rms ${Math.sqrt(e / (a.length / 100)).toFixed(3)} file ${JSON.stringify(window.__hakaya.project.scenes[0].musicFile)}`; }));
+await p.locator('.music-file').screenshot({ path: SP + '/musicfile.png' });
+await b.close();
