@@ -113,8 +113,8 @@ input[type=range] { accent-color: var(--gold); }
 .help code { font-family: inherit; background: #12151b; padding: 1px 6px; border-radius: 5px; color: var(--gold2); }
 textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9; background: #12151b; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .actions { display: flex; gap: 8px; justify-content: flex-start; margin-top: 14px; flex-wrap: wrap; }
-.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(80px); background: #222833; border: 1px solid var(--line); padding: 10px 18px; border-radius: 10px; transition: .3s; z-index: 60; max-width: 80vw; }
-.toast.show { transform: translateX(-50%) translateY(0); }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(calc(100% + 40px)); opacity: 0; pointer-events: none; background: #222833; border: 1px solid var(--line); padding: 10px 18px; border-radius: 10px; transition: .3s; z-index: 60; max-width: 80vw; }
+.toast.show { transform: translateX(-50%) translateY(0); opacity: 1; pointer-events: auto; }
 .progress { height: 8px; background: #12151b; border-radius: 6px; overflow: hidden; margin: 10px 0; }
 .progress > div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold2)); width: 0; transition: width .2s; }
 
@@ -266,3 +266,27 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 .kbds { display: inline-flex; gap: 4px; align-items: center; direction: ltr; }
 .kbds i { opacity: .5; font-style: normal; }
 kbd { font: 600 .8rem ui-monospace, monospace; padding: 3px 8px; border-radius: 6px; background: #252b48; border: 1px solid #3a4270; border-bottom-width: 3px; color: #ffe8a8; }
+
+/* مشاركة الفيلم برابط */
+.share-modal { display: flex; flex-direction: column; gap: 12px; }
+.share-url { width: 100%; font: .85rem ui-monospace, monospace; padding: 10px 12px; border-radius: 10px; background: #0d1020; color: #9fd3ff; border: 1px solid #2b3150; }
+.share-meta { font-size: .85rem; opacity: .75; }
+.share-modal a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* وضع المشاهدة: الفيلم وحده على الشاشة */
+body.viewer .topbar, body.viewer .panel, body.viewer .mobile-nav, body.viewer .transport, body.viewer #timeline, body.viewer .timeline { display: none !important; }
+body.viewer .layout { grid-template-columns: 1fr !important; height: 100vh !important; height: 100dvh !important; }
+body.viewer .viewport-wrap { height: 100%; }
+.viewer-card { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px;
+  background: radial-gradient(ellipse at center, rgba(8,10,20,.55), rgba(8,10,20,.88)); backdrop-filter: blur(3px); animation: vcIn .5s ease; }
+.viewer-card h1 { font-size: clamp(1.8rem, 6vw, 3.4rem); margin: 0; color: #ffe08a; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
+.viewer-card p { margin: 0; opacity: .85; font-size: 1.05rem; }
+.vc-badge { font-weight: 700; letter-spacing: .5px; color: #ffc94a; opacity: .9; }
+.vc-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; }
+.vc-play { font-size: 1.2rem; padding: 14px 30px; border-radius: 40px; }
+@keyframes vcIn { from { opacity: 0; } }
+body.viewer .viewport-wrap { flex: 1 !important; min-height: 0; }
+body.viewer .viewport { aspect-ratio: auto !important; flex: 1 !important; height: 100%; }
+body.viewer { padding-top: 0 !important; }
+.share-modal a.btn, .vc-actions a.btn { color: inherit; }
+.share-modal a.btn.primary { color: #1a1206; }

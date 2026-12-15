@@ -1,0 +1,14 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium, devices } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage();
+await p.goto('http://localhost:5199/', { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(3000);
+const code = await p.evaluate(async () => { const s = await import('/src/data/share.js'); return s.encodeFilm(s.shareable(window.__hakaya.project, []).data); });
+const m = await b.newContext({ ...devices['iPhone 13'] });
+const q = await m.newPage(); q.on('pageerror', e => console.log('PAGEERR2', e.message));
+await q.goto('http://localhost:5199/#film=' + code, { waitUntil: 'domcontentloaded', timeout: 90000 });
+await q.waitForSelector('.viewer-card:not(.hidden)', { timeout: 60000 }); await q.waitForTimeout(800);
+await q.screenshot({ path: SP + '/share_viewer.png' });
+await q.locator('.vc-play').click(); await q.waitForTimeout(3000);
+await q.screenshot({ path: SP + '/share_playing.png' });
+await b.close();

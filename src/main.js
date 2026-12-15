@@ -32,6 +32,7 @@ import { PROPS } from './engine/props.js';
 import { EMOTES } from './engine/emotes.js';
 import { listMotions, ensureMotions, saveMotion, deleteMotion, renameMotion, isMotion, motionId, motionMeta, MOTION_PREFIX } from './anim/motion.js';
 import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
+import { shareable, encodeFilm, decodeFilm, filmLink, sharedCode } from './data/share.js';
 
 // ---------------- الحالة ----------------
 const settings = { claudeKey: '', claudeModel: 'claude-opus-5-5', elevenKey: '', elevenModel: 'eleven_multilingual_v2', browserVoice: true, quality: 'high', cinemaBars: true, subtitles: true, exportRes: 1080, ...loadJSON('hakaya.settings', {}) };
@@ -63,7 +64,9 @@ const charById = (id) => (id === 'narrator' ? { ...NARRATOR, voice: { ...NARRATO
 // حفظ تلقائي مع سجلّ تراجع/إعادة (تُدمج التعديلات المتتابعة السريعة في خطوة واحدة)
 const undoStack = [], redoStack = [];
 let lastSaved = JSON.stringify(project), lastPush = 0;
+let viewing = null; // وضع المشاهدة لفيلم وصل برابط: لا يُحفظ شيء حتى يختار المشاهد فتحه في الاستوديو
 const persist = () => {
+  if (viewing) return;
   const now = JSON.stringify(project);
   if (now === lastSaved) return;
   if (Date.now() - lastPush > 800) { undoStack.push(lastSaved); if (undoStack.length > 100) undoStack.shift(); }
@@ -206,7 +209,7 @@ async function startSequenceScene() {
 function nextInSequence() {
   const sq = sequence;
   sq.pos++;
-  if (sq.pos >= sq.indices.length) { sequence = null; if (sq.rec) finishRecording(); return; }
+  if (sq.pos >= sq.indices.length) { sequence = null; if (sq.rec) finishRecording(); if (viewing) setTimeout(() => viewing && viewerCard('end'), 600); return; }
   fadeOut = 1;
   setTimeout(() => sequence === sq && startSequenceScene(), 350);
 }
@@ -966,6 +969,7 @@ function openProjectMenu() {
       h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
       h('button', { class: 'btn', onclick: () => { close(); openPoster(); } }, '🖼 صورة الغلاف'),
       h('button', { class: 'btn', onclick: () => { close(); runTour(); } }, '🧭 جولة تعريفية'),
+      h('button', { class: 'btn accent', onclick: () => { close(); openShare(); } }, '🔗 مشاركة الفيلم برابط'),
       h('button', { class: 'btn', onclick: () => { close(); openShortcuts(); } }, '⌨ اختصارات لوحة المفاتيح'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('فتح القصة التجريبية «كنز الجد»؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
@@ -1336,6 +1340,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.code === 'KeyE') { e.preventDefault(); $('#btnExport').click(); return; }
   if (e.target.matches('input, textarea, select') || mod || e.altKey) return;
   if (!$('#modal').classList.contains('hidden')) { if (e.code === 'Escape') $('#modal .modal-close').click(); return; }
+  if (viewing && !['Space', 'KeyK', 'KeyF'].includes(e.code)) return;
   const act = SHORTCUTS.find((k) => k.codes.includes(e.code) && !!k.shift === e.shiftKey) || SHORTCUTS.find((k) => k.codes.includes(e.code) && k.shift == null);
   if (!act) return;
   e.preventDefault(); act.run();
@@ -1399,5 +1404,94 @@ function runTour() {
     else if (tab) document.querySelector(`.tabs button[data-tab=${tab}]`)?.click();
   } });
 }
-if (shouldTour() && !navigator.webdriver) setTimeout(runTour, 1200);
+if (sharedCode()) enterViewer(sharedCode());
+else if (shouldTour() && !navigator.webdriver) setTimeout(runTour, 1200);
+window.addEventListener('hashchange', () => { const c = sharedCode(); if (c && !viewing) enterViewer(c); });
+
+// ---------------- مشاركة الفيلم برابط ----------------
+async function openShare() {
+  pause(); persist();
+  const { data, lost } = shareable(project, loadCustomCharacters());
+  const url = filmLink(await encodeFilm(data));
+  const title = project.title || 'فيلمي';
+  const note = [];
+  if (lost.audio) note.push(`${lost.audio} تسجيل صوتي خاص`);
+  if (lost.music) note.push(`${lost.music} موسيقى مرفوعة`);
+  if (lost.models.length) note.push('الشخصيات المستوردة (' + lost.models.join('، ') + ')');
+  const copy = async () => { try { await navigator.clipboard.writeText(url); toast('📋 نُسخ الرابط'); } catch { inp.select(); document.execCommand('copy'); toast('📋 نُسخ الرابط'); } };
+  const inp = h('input', { class: 'share-url', readonly: true, value: url, dir: 'ltr', onfocus: (e) => e.target.select() });
+  openModal(h('div', { class: 'share-modal' },
+    h('h2', {}, '🔗 شارك فيلمك برابط'),
+    h('div', { class: 'help' }, 'الفيلم كله محفوظ داخل الرابط نفسه: من يفتحه يشاهده فوراً على جواله أو حاسوبه بلا تطبيق ولا حساب، ويستطيع أن يفتح نسخة منه في الاستوديو ليصنع نسخته.'),
+    inp,
+    h('div', { class: 'share-meta' }, `حجم الرابط: ${(url.length / 1024).toFixed(1)} ك.ب · ${project.scenes.length} مشاهد · ${project.scenes.reduce((n, s) => n + s.lines.length, 0)} سطر`),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: copy }, '📋 نسخ الرابط'),
+      navigator.share ? h('button', { class: 'btn accent', onclick: () => navigator.share({ title, text: `🎬 «${title}» — فيلم كرتون صنعته في استوديو حكايا`, url }).catch(() => {}) }, '📤 مشاركة') : null,
+      h('a', { class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent(`🎬 «${title}» — شاهد فيلمي الكرتوني:\n${url}`), target: '_blank', rel: 'noopener' }, '💬 واتساب'),
+      h('a', { class: 'btn ghost', href: url, target: '_blank', rel: 'noopener' }, '👁 جرّب الرابط')),
+    h('div', { class: 'help' }, '🗣 يُسمع الحوار في الرابط بصوت متصفح المشاهد. ' + (note.length ? `لا يدخل في الرابط: ${note.join('، ')} — لأنها محفوظة في متصفحك فقط. ` : '') + 'لفيلم بأصواتك وموسيقاك كما هي، صدّره فيديو.'),
+  ));
+}
+
+const viewerUI = h('div', { class: 'viewer-card hidden' });
+$('#viewport').append(viewerUI);
+$('#viewport').addEventListener('click', (e) => { if (viewing && viewerUI.classList.contains('hidden') && !e.target.closest('button')) director.playing ? pause() : play(director.time); });
+function viewerCard(kind) {
+  const p = project;
+  const mins = Math.max(1, Math.round(p.scenes.reduce((n, s) => n + s.lines.reduce((m, l) => m + 1.2 + (l.text || '').length / 13, 0), 0) / 60));
+  viewerUI.innerHTML = '';
+  viewerUI.append(
+    h('div', { class: 'vc-badge' }, '✦ استوديو حكايا'),
+    h('h1', {}, kind === 'end' ? 'انتهى الفيلم 🎬' : p.title || 'فيلم كرتون'),
+    kind === 'end' ? h('p', {}, `«${p.title || 'فيلم كرتون'}»`) : h('p', {}, `${p.scenes.length} مشاهد · نحو ${mins} دقيقة`),
+    h('div', { class: 'vc-actions' },
+      h('button', { class: 'btn primary vc-play', onclick: watchShared }, kind === 'end' ? '↻ شاهده مرة أخرى' : '▶ شاهد الفيلم'),
+      h('button', { class: 'btn', onclick: () => leaveViewer(true) }, '✂ افتح نسخة في الاستوديو'),
+      h('button', { class: 'btn ghost', onclick: () => leaveViewer(false) }, '✨ اصنع فيلمك الخاص')),
+  );
+  viewerUI.classList.remove('hidden');
+}
+function watchShared() {
+  audioCtx().resume();
+  viewerUI.classList.add('hidden');
+  runSequence(project.scenes.map((_, i) => i));
+}
+async function enterViewer(code) {
+  let data;
+  try { data = await decodeFilm(code); } catch { history.replaceState(null, '', location.pathname + location.search); return toast('⚠ رابط الفيلم غير صالح أو ناقص'); }
+  const extra = data.characters || []; delete data.characters; delete data.fid;
+  pause(); sequence = null;
+  viewing = { project, characters, extra };
+  characters = [...allCharacters().filter((c) => !extra.some((x) => x.id === c.id)), ...extra];
+  for (const sc of data.scenes) {
+    sc.cast = sc.cast.filter((id) => charById(id));
+    sc.lines = sc.lines.filter((l) => l.char === 'narrator' || charById(l.char));
+  }
+  data.scenes = data.scenes.filter((sc) => sc.lines.length);
+  if (!data.scenes.length) { viewing = null; characters = allCharacters(); return toast('⚠ الفيلم فارغ'); }
+  project = data; sceneIdx = 0; timelineDirty = true;
+  document.body.classList.add('viewer');
+  document.title = `${data.title || 'فيلم'} — استوديو حكايا`;
+  renderAll(); fitCanvasCss();
+  await ensureSceneLoaded(true); await prepareTimeline();
+  director.seek(Math.min(director.duration * 0.35, 4));
+  viewerCard('start');
+}
+function leaveViewer(keep) {
+  const v = viewing;
+  if (!v) return;
+  pause(); sequence = null; viewing = null;
+  if (keep) {
+    if (v.extra.length) saveCustomCharacters([...loadCustomCharacters().filter((c) => !v.extra.some((d) => d.id === c.id)), ...v.extra]);
+    characters = allCharacters();
+    lastSaved = ''; persist();
+    toast('✂ صار الفيلم في «🎬 أفلامي» — عدّل فيه كما تشاء', 4000);
+  } else { project = v.project; characters = v.characters; }
+  history.replaceState(null, '', location.pathname + location.search);
+  document.title = 'استوديو حكايا — صناعة أفلام كرتون ثلاثية الأبعاد';
+  document.body.classList.remove('viewer'); viewerUI.classList.add('hidden');
+  sceneIdx = 0; timelineDirty = true; ensureSceneLoaded(true); renderAll(); fitCanvasCss();
+  prepareTimeline().then(() => director.seek(0));
+}
 window.__hakaya = { director, stage, play, pause, get project() { return project; } };
