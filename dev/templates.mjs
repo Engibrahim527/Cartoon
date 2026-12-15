@@ -1,0 +1,23 @@
+import { createRequire } from 'module'; const require = createRequire(process.env.PWROOT + '/'); const { chromium } = require('playwright');
+const SP = process.env.SP;
+const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+await p.goto('http://localhost:5199/'); await p.waitForTimeout(4000);
+console.log(await p.evaluate(async () => {
+  const { TEMPLATES, templateProject } = await import('/src/data/templates.js');
+  const { allCharacters } = await import('/src/data/project.js');
+  const chars = allCharacters();
+  return TEMPLATES.map((t) => { const pr = templateProject(t.id, { A: 'sami', B: 'layla', C: 'abu_salem' }, chars);
+    const all = t.scenes.reduce((a, s) => a + s.lines.length, 0), got = pr.scenes.reduce((a, s) => a + s.lines.length, 0);
+    const extras = pr.scenes.flatMap(s => s.lines).filter(l => l.prop || l.sfx).length;
+    return `${t.id}: scenes ${pr.scenes.length} lines ${got}/${all} props+sfx ${extras} ${pr.scenes.map(s=>s.set+(s.weather?'/'+s.weather:'')).join(',')} | ${pr.scenes[0].lines[2].text.slice(0,40)}`; }).join('\n');
+}));
+await p.click('#btnProject'); await p.click('.modal button:has-text("قصة سريعة")'); await p.waitForTimeout(500);
+await p.click('.story-card:has-text("حفلة المفاجأة")'); await p.waitForTimeout(300);
+await p.screenshot({ path: SP + '/tpl.png' });
+await p.click('.modal .btn.primary'); await p.waitForTimeout(4000);
+console.log(await p.evaluate(() => window.__hakaya.project.title + ' / ' + window.__hakaya.project.scenes[0].cast.join(',')));
+await p.evaluate(() => window.__hakaya.director.seek(14)); await p.waitForTimeout(1000);
+await p.locator('#frame').screenshot({ path: SP + '/tpl_play.png' });
+await b.close();

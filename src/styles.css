@@ -244,3 +244,5 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 .blocking { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; border: 1px solid var(--line); touch-action: none; cursor: grab; display: block; margin-bottom: 4px; }
 #subtitle.karaoke .w { transition: color .18s; }
 #subtitle.karaoke .w.said { color: #ffd76a; }
+.story-card.on { border-color: var(--gold2, #f3c56c); box-shadow: 0 0 0 2px rgba(243,197,108,.35); }
+.tpl-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }

@@ -10,6 +10,7 @@ import { Stage } from './engine/stage.js';
 import { Director } from './engine/director.js';
 import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, SFX, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
+import { TEMPLATES, templateProject } from './data/templates.js';
 import {
   loadProject, saveProject, sampleProject, newScene, newLine, uid, listFilms, loadFilm, deleteFilm, setFilmThumb,
   loadCustomCharacters, saveCustomCharacters, allCharacters, parseScreenplay, screenplayText, BUILTIN_CHARACTERS,
@@ -737,10 +738,42 @@ function openStoryLibrary() {
     h('div', { class: 'actions' }, h('button', { class: 'btn ai', onclick: () => { close(); openStoryWriter(); } }, '✨ أو اكتب قصة جديدة بالذكاء الاصطناعي'))), { wide: true });
 }
 
+// ---------------- قصة سريعة من قالب (بلا إنترنت) ----------------
+function openTemplates() {
+  let pick = TEMPLATES[0];
+  const pool = characters.filter((c) => c.kind !== 'narrator');
+  const shuffled = pool.filter((c) => c.gender !== 'f' && !c.model).sort(() => Math.random() - 0.5);
+  const roles = { A: shuffled[0]?.id, B: shuffled[1]?.id, C: shuffled[2]?.id };
+  const roleBox = h('div', { class: 'tpl-roles' });
+  const drawRoles = () => {
+    roleBox.innerHTML = '';
+    const names = ['البطل', 'الصديق', 'الشخصية الثالثة'];
+    ['A', 'B', 'C'].slice(0, pick.roles).forEach((k, i) => roleBox.append(h('label', { class: 'field' }, `${names[i]} (${k})`,
+      select(pool.map((c) => ({ id: c.id, label: c.name })), roles[k], (v) => { roles[k] = v; }))));
+  };
+  const cards = TEMPLATES.map((t) => h('button', { class: 'story-card' + (t === pick ? ' on' : ''), onclick: (e) => { pick = t; cards.forEach((c) => c.classList.remove('on')); e.currentTarget.classList.add('on'); drawRoles(); } },
+    h('span', { class: 'icon' }, t.icon), h('b', {}, t.title), h('span', { class: 'aud' }, `${t.roles} شخصيات · ${t.scenes.length} مشاهد`), h('span', { class: 'log' }, t.desc)));
+  drawRoles();
+  const close = openModal(h('div', {},
+    h('h2', {}, '🎲 قصة سريعة من قالب'),
+    h('div', { class: 'help' }, 'اختر قالباً ووزّع الأدوار على شخصياتك المفضّلة، فيُبنى فيلم كامل بأسمائهم: حوار وانفعالات وحركات ولقطات ومؤثرات. يعمل بلا إنترنت وبلا مفاتيح.'),
+    h('div', { class: 'story-grid' }, cards),
+    h('div', { class: 'section-title' }, 'توزيع الأدوار'),
+    roleBox,
+    h('div', { class: 'help' }, 'الحوار مكتوب بصيغة المذكّر؛ إن اخترت شخصيات مؤنثة فعدّل الأفعال بعد إنشاء الفيلم (مثلاً «أنتِ» بدل «أنت»).'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: () => {
+        const used = ['A', 'B', 'C'].slice(0, pick.roles).map((k) => roles[k]);
+        if (new Set(used).size < used.length) return toast('اختر شخصية مختلفة لكل دور');
+        close(); mediaCache.clear(); switchProject(templateProject(pick.id, roles, characters)); toast(`🎬 ${pick.title} — اضغط ▶ للمشاهدة`, 4000);
+      } }, '🎬 اصنع الفيلم'),
+      h('button', { class: 'btn ai', onclick: () => { close(); settings.claudeKey ? openStoryWriter() : openSettings(); } }, settings.claudeKey ? '✨ أو اكتب بالذكاء الاصطناعي' : '⚙ أضف مفتاح Claude لكتابة قصص جديدة'))), { wide: true });
+}
+
 // ---------------- كاتب القصص بالذكاء الاصطناعي ----------------
 const aiPrefs = { idea: '', genre: 'adventure', audience: 'family', scenes: 3, lines: 8, mode: 'new', cast: [], ...loadJSON('hakaya.ai', {}) };
 function openStoryWriter() {
-  if (!settings.claudeKey) { toast('أضف مفتاح Claude API من ⚙ الإعدادات لتفعيل كاتب القصص', 5000); return openSettings(); }
+  if (!settings.claudeKey) { toast('كاتب القصص بالذكاء يحتاج مفتاح Claude API من ⚙ الإعدادات. وإلى ذلك الحين: اصنع قصة سريعة من قالب!', 6000); return openTemplates(); }
   const o = { ...aiPrefs, cast: aiPrefs.cast.filter((id) => characters.some((c) => c.id === id)) };
   const field = (lbl, el, help) => h('label', { class: 'field' }, lbl, el, help ? h('span', { class: 'help' }, help) : null);
   const num = (key, min, max) => h('input', { type: 'number', min, max, value: o[key], onchange: (e) => (o[key] = Math.max(min, Math.min(max, Math.round(+e.target.value || min)))) });
@@ -859,6 +892,7 @@ function openProjectMenu() {
       h('button', { class: 'btn', onclick: () => fileIn.click() }, '⬆ فتح مشروع'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
       h('button', { class: 'btn', onclick: () => { close(); openFilms(); } }, '🎬 أفلامي'),
+      h('button', { class: 'btn', onclick: () => { close(); openTemplates(); } }, '🎲 قصة سريعة من قالب'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 مكتبة القصص'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
       h('button', { class: 'btn', onclick: () => { close(); openPoster(); } }, '🖼 صورة الغلاف'),
@@ -900,6 +934,7 @@ function openFilms() {
     h('div', { class: 'actions' },
       h('button', { class: 'btn primary', onclick: () => { close(); switchProject({ title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }); } }, '＋ فيلم جديد'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 ابدأ من قصة جاهزة'),
+      h('button', { class: 'btn', onclick: () => { close(); openTemplates(); } }, '🎲 قصة سريعة من قالب'),
       h('button', { class: 'btn ai', onclick: () => { close(); openStoryWriter(); } }, '✨ اكتب بالذكاء الاصطناعي')),
     h('div', { class: 'film-grid' }, films.map(card))), { wide: true });
 }
