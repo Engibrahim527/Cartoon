@@ -317,6 +317,21 @@ function ambience(L, R, set, dur, seed) {
       for (let t = 0.2; t < dur; t += 0.05 + r() * 0.4) addDrum(L, R, t, 'k', 0.02 + r() * 0.04); // طقطقة النار
       addNoise(L, R, 0, dur, 0.05, { lp: 0.02, lfo: 0.1, lfoDepth: 0.5 });
       break;
+    case 'underwater':
+      addNoise(L, R, 0, dur, 0.16, { lp: 0.012, lfo: 0.08, lfoDepth: 0.7 });
+      for (let t = 0.3; t < dur; t += 0.4 + r() * 1.6) { const f = 300 + r() * 500; addChirp(L, R, t, f, f * 2.2, 0.05, 0.03, r() * 2 - 1); } // فقاعات
+      break;
+    case 'snow':
+      addNoise(L, R, 0, dur, 0.12, { lp: 0.02, lfo: 0.06, lfoDepth: 0.85, pan: -0.2 });
+      break;
+    case 'kitchen':
+      addNoise(L, R, 0, dur, 0.03, { lp: 0.3, lfo: 0.2, lfoDepth: 0.3 }); // غليان خفيف
+      for (let t = 2; t < dur; t += 0.5) addChirp(L, R, t, 2600, 2600, 0.01, 0.008, 0.5); // ساعة الحائط
+      break;
+    case 'library':
+      for (let t = 1; t < dur; t += 1) addChirp(L, R, t, 1900, 1900, 0.012, 0.012, -0.4); // ساعة قديمة
+      for (let t = 4; t < dur; t += 6 + r() * 8) addNoise(L, R, t, 0.6, 0.05, { lp: 0.4, lfo: 4, lfoDepth: 0.8, pan: 0.5 }); // تقليب صفحات
+      break;
     case 'spaceship':
       addTone(L, R, 0, 55, dur, 0.05, 0, 'ney', 0); addTone(L, R, 0, 110.5, dur, 0.025, 0.2, 'ney', 0);
       addNoise(L, R, 0, dur, 0.04, { lp: 0.03, lfo: 0.05, lfoDepth: 0.3 });

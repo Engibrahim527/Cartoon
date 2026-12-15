@@ -98,7 +98,7 @@ export class Director {
   // مقاعد لمن يجلس في هذا المشهد، بطراز يناسب الديكور
   placeSeats() {
     const set = this.scene.set;
-    const style = ['forest', 'garden', 'beach'].includes(set) ? 'log' : ['majlis', 'desert', 'palace', 'livingroom'].includes(set) ? 'cushion' : 'stool';
+    const style = ['forest', 'garden', 'beach', 'snow', 'underwater'].includes(set) ? 'log' : ['majlis', 'desert', 'palace', 'livingroom', 'library'].includes(set) ? 'cushion' : 'stool';
     for (const [id, p] of this.performers) {
       const need = this.scene.seated || this.scene.lines.some((l) => l.char === id && l.action === 'sit');
       const key = need ? style : '';

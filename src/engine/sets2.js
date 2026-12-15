@@ -289,3 +289,4 @@ export const BUILDERS2 = {
     return { env: 0.3, exposure: 0.85, bloom: 0.15, grade: [1.02, 1.0, 0.97], key };
   },
 };
+export { canvasTex, std, glow, add, skyDome, sunLight, pointLight, stars, lamp, pineTree, rug };

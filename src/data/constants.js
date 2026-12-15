@@ -71,6 +71,10 @@ export const SETS = [
   { id: 'forest', label: 'غابة ومخيم ليلاً' },
   { id: 'spaceship', label: 'سفينة فضاء' },
   { id: 'livingroom', label: 'بيت عصري' },
+  { id: 'underwater', label: 'عالم تحت البحر' },
+  { id: 'snow', label: 'قرية ثلجية' },
+  { id: 'kitchen', label: 'مطبخ البيت' },
+  { id: 'library', label: 'مكتبة قديمة' },
 ];
 
 export const HAIR_STYLES = [
