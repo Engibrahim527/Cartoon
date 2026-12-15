@@ -76,7 +76,7 @@ function systemPrompt(characters) {
 
 القصة تُنفَّذ في محرّك رسوم متحركة له قيود محددة، فالتزم بها:
 - كل مشهد يجري في ديكور واحد ثابت، ويقف فيه من ٢ إلى ٤ شخصيات فقط، ويُدرَج كل من يتكلم في cast.
-- الحوار هو كل شيء: لا يوجد راوٍ ولا وصف مشاهد مكتوب. انقل الأحداث والمشاعر عبر كلام الشخصيات وانفعالاتها وحركاتها.
+- الحوار هو الأساس. يوجد راوٍ بصوت فقط (char = narrator، لا يظهر على الشاشة ولا يُدرج في cast): استخدمه باعتدال، لجملة افتتاحية تمهّد للقصة أو لنقل الزمن بين المشاهد أو لخاتمة، ولا تجعله يروي ما يمكن أن تقوله الشخصيات.
 - السطر الواحد جملة أو جملتان (أقل من ٢٥ كلمة تقريباً).
 - نوّع الانفعالات والحركات بما يخدم المعنى، ولا تضع حركة في كل سطر؛ استخدم none حين لا تلزم.
 - اترك اللقطة auto في أغلب الأسطر، واختر لقطة محددة فقط للحظات المؤثرة (close للمشاعر، low للهيبة، dolly للأسرار، wide للبدايات).
@@ -136,7 +136,7 @@ export async function writeStory({ apiKey, model, characters, onProgress, signal
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   // تطبيق في المتصفح بمفتاح المستخدم نفسه (BYOK): المفتاح لا يغادر جهازه إلا إلى Anthropic مباشرة.
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-  const charIds = characters.map((c) => c.id);
+  const charIds = [...characters.map((c) => c.id), 'narrator'];
   const stream = client.beta.messages.stream({
     model: model || 'claude-opus-5-5',
     max_tokens: 64000,
@@ -177,12 +177,12 @@ export async function writeStory({ apiKey, model, characters, onProgress, signal
 // تحويل الرد إلى مشاهد المشروع مع تدقيق كل قيمة
 export function toProject(data, characters) {
   const has = (list, id) => list.some((x) => x.id === id);
-  const known = new Set(characters.map((c) => c.id));
+  const known = new Set([...characters.map((c) => c.id), 'narrator']);
   const scenes = [];
   for (const s of data.scenes || []) {
     const lines = (s.lines || []).filter((l) => known.has(l.char) && l.text?.trim());
     if (!lines.length) continue;
-    const cast = [...new Set([...(s.cast || []).filter((id) => known.has(id)), ...lines.map((l) => l.char)])];
+    const cast = [...new Set([...(s.cast || []).filter((id) => known.has(id)), ...lines.map((l) => l.char)])].filter((id) => id !== 'narrator');
     const sc = newScene(s.name || `المشهد ${scenes.length + 1}`, has(SETS, s.set) ? s.set : 'majlis', cast);
     if (has(MOODS, s.music)) sc.music = s.music;
     if (s.seated === true) sc.seated = true;

@@ -105,6 +105,7 @@ export class Director {
       e.listener = listener;
       let shot = L.shot;
       if (shot === 'custom' && !L.cam?.from) shot = 'auto';
+      if (shot === 'auto' && L.char === 'narrator') shot = i === 0 ? 'wide' : 'wide';
       if (shot === 'auto') {
         const strong = ['angry', 'surprised', 'scared', 'sad'].includes(L.emotion);
         const len = e.end - e.start;
@@ -145,7 +146,7 @@ export class Director {
       if (this.applied.has(e) || t < e.walkStart) continue;
       this.applied.add(e);
       const p = this.performers.get(e.line.char);
-      if (!p) continue;
+      if (!p) { if (!silent && this.onLineStart) this.onLineStart(e, t - e.start); continue; } // الراوي
       p.setEmotion(e.line.emotion);
       const act = e.line.action;
       if (e.line.prop) p.holdAt(e.walkStart, e.line.prop);

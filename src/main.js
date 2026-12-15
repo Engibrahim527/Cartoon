@@ -54,7 +54,9 @@ stage.setQuality(settings.quality);
 stage.cinemaBars = settings.cinemaBars;
 
 const scene = () => project.scenes[sceneIdx];
-const charById = (id) => characters.find((c) => c.id === id);
+// الراوي: صوت بلا جسد يظهر في الترجمة ولا يقف على المسرح
+const NARRATOR = { id: 'narrator', name: 'الراوي', kind: 'narrator', colors: { primary: '#5b6472' }, voice: { pitch: 0.92, rate: 0.95 } };
+const charById = (id) => (id === 'narrator' ? { ...NARRATOR, voice: { ...NARRATOR.voice, ...(settings.narratorVoice || {}) } } : characters.find((c) => c.id === id));
 // حفظ تلقائي مع سجلّ تراجع/إعادة (تُدمج التعديلات المتتابعة السريعة في خطوة واحدة)
 const undoStack = [], redoStack = [];
 let lastSaved = JSON.stringify(project), lastPush = 0;
@@ -220,13 +222,15 @@ function updateOverlay() {
   const who = cur ? charById(cur.line.char)?.name || '' : '';
   if (sub.dataset.v !== text) {
     sub.dataset.v = text; sub.textContent = '';
-    if (text) sub.append(h('span', { class: 'who' }, who + ':'), text);
+    const narr = cur?.line.char === 'narrator';
+    sub.classList.toggle('narr', !!narr);
+    if (text) narr ? sub.append(text) : sub.append(h('span', { class: 'who' }, who + ':'), text);
   }
   const titleOn = director.timeline.length && t < 2.0 && (director.playing || recorder);
   $('#sceneTitle').textContent = scene().name;
   $('#sceneTitle').classList.toggle('show', !!titleOn);
   if (recorder) {
-    recorder.subtitle = text ? `${who}: ${text}` : null;
+    recorder.subtitle = text ? (cur.line.char === 'narrator' ? `« ${text} »` : `${who}: ${text}`) : null;
     recorder.title = scene().name;
     recorder.titleAlpha = t < 2.0 ? Math.min(1, t / 0.5, (2.0 - t) / 0.5) : 0;
   }
@@ -430,11 +434,12 @@ function renderLines() {
   if (!sc.lines.length) root.append(h('div', { class: 'help', style: 'padding:20px;text-align:center' }, 'لا توجد أسطر بعد. أضف سطراً، أو اضغط «✍ كتابة كنص» لكتابة الحوار كاملاً دفعة واحدة.'));
   const castChars = () => {
     const ids = new Set([...sc.cast, ...sc.lines.map((l) => l.char)]);
-    return [...ids].map(charById).filter(Boolean).map((c) => ({ id: c.id, label: c.name }));
+    ids.delete('narrator');
+    return [...[...ids].map(charById).filter(Boolean).map((c) => ({ id: c.id, label: c.name })), { id: 'narrator', label: '🎙 الراوي' }];
   };
   sc.lines.forEach((line, i) => {
     const c = charById(line.char);
-    const change = (k) => (v) => { line[k] = v; persist(); timelineDirty = true; if (k === 'char') { if (!sc.cast.includes(v)) { sc.cast.push(v); ensureSceneLoaded(); renderScenes(); } renderLines(); } };
+    const change = (k) => (v) => { line[k] = v; persist(); timelineDirty = true; if (k === 'char') { if (v !== 'narrator' && !sc.cast.includes(v)) { sc.cast.push(v); ensureSceneLoaded(); renderScenes(); } renderLines(); } };
     const fileIn = h('input', { type: 'file', accept: 'audio/*', class: 'hidden', onchange: async (e) => {
       const f = e.target.files[0]; if (!f) return;
       const key = 'upload:' + uid();
@@ -442,7 +447,7 @@ function renderLines() {
       line.audioKey = key; persist(); timelineDirty = true; renderLines(); toast('تم إرفاق التسجيل الصوتي بالسطر');
     } });
     root.append(h('div', { class: 'line', 'data-id': line.id },
-      h('div', {}, c ? avatarImg(c, 'av') : h('div', { class: 'av' }), h('div', { class: 'num' }, i + 1)),
+      h('div', {}, c?.kind === 'narrator' ? h('div', { class: 'av narrator-av' }, '🎙') : c ? avatarImg(c, 'av') : h('div', { class: 'av' }), h('div', { class: 'num' }, i + 1)),
       h('div', {},
         h('div', { class: 'controls' },
           select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
@@ -497,10 +502,10 @@ async function previewLine(i) {
 // ---------------- السيناريو النصي ----------------
 function openScreenplay() {
   const sc = scene();
-  const ta = h('textarea', { class: 'big', dir: 'rtl' }, screenplayText(sc, characters));
+  const ta = h('textarea', { class: 'big', dir: 'rtl' }, screenplayText(sc, [...characters, NARRATOR]));
   const names = characters.map((c) => c.name).join('، ');
   const apply = (append) => {
-    const { lines, unknown } = parseScreenplay(ta.value, characters);
+    const { lines, unknown } = parseScreenplay(ta.value, [...characters, NARRATOR]);
     if (!lines.length) return toast('لم أجد أسطراً بالصيغة المطلوبة');
     if (append) sc.lines.push(...lines); else sc.lines = lines;
     for (const l of lines) if (!sc.cast.includes(l.char)) sc.cast.push(l.char);
@@ -637,7 +642,7 @@ async function runStoryWriter(o) {
     const story = await writeStory({
       apiKey: settings.claudeKey, model: settings.claudeModel, characters: pool, signal: ac.signal,
       idea: o.idea.trim(), genre: o.genre, audience: o.audience, scenes: o.scenes, linesPerScene: o.lines,
-      existing: o.mode === 'append' ? project.scenes.map((sc) => `${sc.name}\n${screenplayText(sc, characters)}`).join('\n\n') : '',
+      existing: o.mode === 'append' ? project.scenes.map((sc) => `${sc.name}\n${screenplayText(sc, [...characters, NARRATOR])}`).join('\n\n') : '',
       onProgress: ({ lines, scenes }) => {
         bar.parentElement.classList.remove('indeterminate');
         bar.style.width = Math.min(98, 6 + (lines / target) * 92) + '%';
@@ -675,6 +680,8 @@ function openSettings() {
     field('مفتاح ElevenLabs API', h('input', { type: 'password', value: s.elevenKey, placeholder: 'sk_…', oninput: (e) => (s.elevenKey = e.target.value.trim()) }),
       'يُحفظ على جهازك فقط ويُرسل مباشرة إلى ElevenLabs. يمنح أصواتاً عربية احترافية وتزامن شفاه دقيقاً وإمكانية تسجيل الصوت في الفيديو المصدَّر.'),
     field('نموذج الصوت', select([{ id: 'eleven_multilingual_v2', label: 'Multilingual v2 (ثابت وواضح)' }, { id: 'eleven_v3', label: 'Eleven v3 (أكثر تعبيراً عن المشاعر)' }], s.elevenModel, (v) => (s.elevenModel = v))),
+    field('صوت الراوي في ElevenLabs (معرّف الصوت Voice ID)', h('input', { value: s.narratorVoice?.eleven || '', placeholder: 'مثال: pNInz6obpgDQGcFmaJgB', oninput: (e) => (s.narratorVoice = { ...(s.narratorVoice || {}), eleven: e.target.value.trim() || undefined }) }),
+      'اختياري: صوت عميق للراوي من مكتبة أصوات ElevenLabs.'),
     field('صوت المتصفح الاحتياطي', select([{ id: 'on', label: 'مفعّل' }, { id: 'off', label: 'معطّل (صامت)' }], s.browserVoice ? 'on' : 'off', (v) => (s.browserVoice = v === 'on')),
       hasBrowserArabic() ? 'متصفحك يدعم صوتاً عربياً.' : 'لم يُعثر على صوت عربي في متصفحك؛ جرّب Chrome أو Edge.'),
     h('div', { class: 'section-title' }, 'الصورة'),

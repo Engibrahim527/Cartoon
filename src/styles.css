@@ -209,3 +209,5 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 .tl-mark { position: absolute; bottom: -1px; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 6px solid var(--gold); transform: translateX(50%); pointer-events: none; }
 .tl-head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--gold); box-shadow: 0 0 6px var(--gold); transform: translateX(50%); pointer-events: none; }
 @media (max-width: 900px) { .timeline { margin: 0 8px 4px; height: 26px; } }
+.narrator-av { display: grid; place-items: center; font-size: 22px; background: #2a3040; border-radius: 50%; }
+#subtitle.narr { font-style: italic; color: #f3e6c4; }
