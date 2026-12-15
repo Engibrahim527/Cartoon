@@ -139,6 +139,9 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
   .transport { padding: 6px 8px; gap: 6px; }
   .transport .icon-btn { width: 40px; height: 40px; }
   .transport select { max-width: 110px; font-size: 13px; }
+  .transport { flex-wrap: wrap; }
+  .transport input[type=range] { min-width: 50%; }
+  .transport select { max-width: none; }
   .time { font-size: 12px; }
   .line-info { display: none; }
   .panel { flex: 1; min-height: 0; border: none !important; }
