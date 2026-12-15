@@ -227,7 +227,7 @@ function updateOverlay() {
   }
   document.querySelectorAll('.line').forEach((el) => el.classList.toggle('playing', !!cur && el.dataset.id === cur.line.id));
   const info = $('#lineInfo');
-  const msg = cur ? `🎬 ${label(SHOTS, cur.shotType)} · ${who} · ${label(EMOTIONS, cur.line.emotion)}${cur.line.action !== 'none' ? ' · ' + actionLabel(cur.line.action) : ''}` : director.playing ? '🎬 لقطة تأسيسية' : 'اضغط ▶ لتشغيل المشهد، أو اختر سطراً لمعاينته.';
+  const msg = cur ? `🎬 ${cur.shotType === 'custom' ? '📷 زاوية مخصّصة' : label(SHOTS, cur.shotType)} · ${who} · ${label(EMOTIONS, cur.line.emotion)}${cur.line.action !== 'none' ? ' · ' + actionLabel(cur.line.action) : ''}` : director.playing ? '🎬 لقطة تأسيسية' : 'اضغط ▶ لتشغيل المشهد، أو اختر سطراً لمعاينته.';
   if (info.textContent !== msg) info.textContent = msg;
 }
 function updateTransport() {
@@ -413,7 +413,7 @@ function renderLines() {
           select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
           select(EMOTIONS, line.emotion, change('emotion'), { title: 'الانفعال' }),
           select(actionList(), line.action, change('action'), { title: 'الحركة' }),
-          select(SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
+          select(line.cam?.from ? [...SHOTS, { id: 'custom', label: '📷 زاوية مخصّصة' }] : SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
         h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),
         h('div', { class: 'tools' },
           h('button', { title: 'معاينة هذا السطر', onclick: () => previewLine(i) }, '▶ معاينة'),
@@ -844,8 +844,22 @@ $('#scrub').addEventListener('input', async (e) => {
 $('#camMode').onchange = (e) => {
   const free = e.target.value === 'free';
   director.manualCamera = free; controls.enabled = free;
+  $('#btnCamFrom').classList.toggle('hidden', !free); $('#btnCamTo').classList.toggle('hidden', !free);
   if (free) { const cur = director.camState; controls.target.copy(cur.target); toast('اسحب للدوران، والعجلة للتقريب، وزر الفأرة الأيمن للتحريك'); }
 };
+function saveCamAngle(end) {
+  const cur = director.current() || director.timeline.reduce((b, e) => (e.start <= director.time ? e : b), null);
+  if (!cur) return toast('شغّل المشهد أو حرّك المؤشر إلى السطر المطلوب أولاً');
+  const cam = stage.camera, r = (v) => +v.toFixed(3);
+  const pose = { pos: cam.position.toArray().map(r), target: controls.target.toArray().map(r), fov: r(cam.fov) };
+  const L = cur.line;
+  if (end) { if (!L.cam?.from) return toast('احفظ زاوية البداية أولاً'); L.cam.to = pose; }
+  else L.cam = { from: pose };
+  L.shot = 'custom'; persist(); timelineDirty = true; renderLines();
+  toast(end ? `🎬 ستتحرك الكاميرا بنعومة خلال السطر ${cur.index + 1}` : `📷 حُفظت الزاوية للسطر ${cur.index + 1} — اختر «كاميرا المخرج» للمعاينة`, 3500);
+}
+$('#btnCamFrom').onclick = () => saveCamAngle(false);
+$('#btnCamTo').onclick = () => saveCamAngle(true);
 window.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.target.matches('input, textarea') && (e.code === 'KeyZ' || e.code === 'KeyY')) {

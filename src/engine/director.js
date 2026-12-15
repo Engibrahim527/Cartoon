@@ -100,6 +100,7 @@ export class Director {
       const listener = this.pickListener(L.char, prevSpeaker);
       e.listener = listener;
       let shot = L.shot;
+      if (shot === 'custom' && !L.cam?.from) shot = 'auto';
       if (shot === 'auto') {
         const strong = ['angry', 'surprised', 'scared', 'sad'].includes(L.emotion);
         const len = e.end - e.start;
@@ -195,6 +196,12 @@ export class Director {
 
   // ---------- الكاميرا ----------
   shotPose(type, e, k) {
+    if (type === 'custom') {
+      // زاوية مخصّصة حفظها المستخدم من الكاميرا الحرة، مع حركة ناعمة من البداية إلى النهاية إن وُجدت
+      const c = e.line.cam, a = c.from, b = c.to || c.from, q = smooth(k);
+      const P = (v) => V3(v[0], v[1], v[2]);
+      return { pos: P(a.pos).lerp(P(b.pos), q), target: P(a.target).lerp(P(b.target), q), fov: a.fov + (b.fov - a.fov) * q };
+    }
     const sp = this.performers.get(e.line.char);
     if (!sp) return this.widePose();
     const head = sp.headWorld();
@@ -264,7 +271,7 @@ export class Director {
     const cut = cur !== this.camShot;
     this.camShot = cur;
     const s = this.camState;
-    if (cut || this.forceCut) { s.pos.copy(pose.pos); s.target.copy(pose.target); s.fov = pose.fov; this.forceCut = false; }
+    if (cut || this.forceCut || cur?.shotType === 'custom') { s.pos.copy(pose.pos); s.target.copy(pose.target); s.fov = pose.fov; this.forceCut = false; }
     else {
       const a = 0.08;
       s.pos.lerp(pose.pos, a); s.target.lerp(pose.target, a); s.fov += (pose.fov - s.fov) * a;
