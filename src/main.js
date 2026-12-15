@@ -966,6 +966,7 @@ function openProjectMenu() {
       h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
       h('button', { class: 'btn', onclick: () => { close(); openPoster(); } }, '🖼 صورة الغلاف'),
       h('button', { class: 'btn', onclick: () => { close(); runTour(); } }, '🧭 جولة تعريفية'),
+      h('button', { class: 'btn', onclick: () => { close(); openShortcuts(); } }, '⌨ اختصارات لوحة المفاتيح'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('فتح القصة التجريبية «كنز الجد»؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
 }
@@ -1331,9 +1332,54 @@ window.addEventListener('keydown', (e) => {
   if (mod && !e.target.matches('input, textarea') && (e.code === 'KeyZ' || e.code === 'KeyY')) {
     e.preventDefault(); (e.code === 'KeyY' || e.shiftKey) ? redo() : undo(); return;
   }
-  if (e.target.matches('input, textarea, select')) return;
-  if (e.code === 'Space') { e.preventDefault(); director.playing ? pause() : play(); }
+  if (mod && e.code === 'KeyS') { e.preventDefault(); persist(); toast('💾 حُفظ الفيلم في «🎬 أفلامي»'); return; }
+  if (mod && e.code === 'KeyE') { e.preventDefault(); $('#btnExport').click(); return; }
+  if (e.target.matches('input, textarea, select') || mod || e.altKey) return;
+  if (!$('#modal').classList.contains('hidden')) { if (e.code === 'Escape') $('#modal .modal-close').click(); return; }
+  const act = SHORTCUTS.find((k) => k.codes.includes(e.code) && !!k.shift === e.shiftKey) || SHORTCUTS.find((k) => k.codes.includes(e.code) && k.shift == null);
+  if (!act) return;
+  e.preventDefault(); act.run();
 });
+function jump(t) { const was = director.playing; pause(); director.seek(Math.min(Math.max(0, t), Math.max(0, director.duration - 0.01))); updateTransport(); if (was) play(director.time); }
+function lineAt(dir) {
+  const tl = director.timeline, t = director.time;
+  const i = tl.findIndex((e) => t < e.end - 0.01);
+  const cur = i < 0 ? tl.length - 1 : i;
+  if (dir < 0 && tl[cur] && t - tl[cur].start > 0.4) return tl[cur].start;
+  const n = tl[Math.min(tl.length - 1, Math.max(0, cur + dir))];
+  return n ? n.start : 0;
+}
+// اختصارات لوحة المفاتيح (تظهر كلها في نافذة «?»)
+const SHORTCUTS = [
+  { keys: ['Space', 'K'], codes: ['Space', 'KeyK'], label: 'تشغيل / إيقاف مؤقت', run: () => (director.playing ? pause() : play()) },
+  { keys: ['→', 'L'], codes: ['ArrowRight', 'KeyL'], shift: false, label: 'تقديم ثانية', run: () => jump(director.time + 1) },
+  { keys: ['←', 'J'], codes: ['ArrowLeft', 'KeyJ'], shift: false, label: 'ترجيع ثانية', run: () => jump(director.time - 1) },
+  { keys: ['Shift', '→'], codes: ['ArrowRight', 'KeyL'], shift: true, label: 'السطر التالي', run: () => jump(lineAt(1)) },
+  { keys: ['Shift', '←'], codes: ['ArrowLeft', 'KeyJ'], shift: true, label: 'السطر السابق (أو بدايته)', run: () => jump(lineAt(-1)) },
+  { keys: ['Home'], codes: ['Home'], label: 'بداية المشهد', run: () => jump(0) },
+  { keys: ['End'], codes: ['End'], label: 'نهاية المشهد', run: () => jump(director.duration) },
+  { keys: ['PageDown'], codes: ['PageDown', 'BracketRight'], label: 'المشهد التالي', run: () => sceneIdx < project.scenes.length - 1 && selectScene(sceneIdx + 1) },
+  { keys: ['PageUp'], codes: ['PageUp', 'BracketLeft'], label: 'المشهد السابق', run: () => sceneIdx > 0 && selectScene(sceneIdx - 1) },
+  { keys: ['P'], codes: ['KeyP'], label: 'تشغيل الفيلم كاملاً', run: () => $('#btnPlayAll').click() },
+  { keys: ['F'], codes: ['KeyF'], label: 'ملء الشاشة للمسرح', run: () => (document.fullscreenElement ? document.exitFullscreen() : $('#viewport').requestFullscreen?.().catch(() => {})) },
+  { keys: ['N'], codes: ['KeyN'], label: 'سطر حوار جديد', run: () => addLine(scene().lines.length) },
+  { keys: ['R'], codes: ['KeyR'], label: 'سجّل صوت السطر الجاري', run: () => { const e = director.timeline.find((x) => director.time < x.end - 0.01) || director.timeline.at(-1); e && openRecorder(e.line); } },
+  { keys: ['B'], codes: ['KeyB'], label: 'لوحة القصة المصوّرة', run: () => openStoryboard() },
+  { keys: ['Ctrl', 'S'], codes: [], label: 'حفظ الفيلم', run: () => {} },
+  { keys: ['Ctrl', 'E'], codes: [], label: 'تصدير فيديو', run: () => {} },
+  { keys: ['Ctrl', 'Z'], codes: [], label: 'تراجع (Ctrl+Y إعادة)', run: () => {} },
+  { keys: ['?'], codes: ['Slash'], label: 'هذه القائمة', run: () => openShortcuts() },
+];
+function openShortcuts() {
+  pause();
+  openModal(h('div', { class: 'keys-modal' },
+    h('h2', {}, '⌨ اختصارات لوحة المفاتيح'),
+    h('div', { class: 'help' }, 'تعمل الاختصارات عندما لا تكتب داخل خانة نصّية. استعملها كالمونتير المحترف: J / K / L للتنقّل والتشغيل.'),
+    h('div', { class: 'keys-grid' }, ...SHORTCUTS.map((k) => h('div', { class: 'key-row' },
+      h('span', { class: 'kbds' }, ...k.keys.flatMap((x, i) => [i ? h('i', {}, /^(Ctrl|Shift)$/.test(k.keys[0]) ? '+' : '/') : null, h('kbd', {}, x)]).filter(Boolean)),
+      h('span', {}, k.label)))),
+  ));
+}
 window.addEventListener('resize', () => !recorder && fitCanvasCss());
 
 // ---------------- البدء ----------------

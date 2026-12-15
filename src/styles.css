@@ -259,3 +259,10 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 @keyframes recpulse { 50% { box-shadow: 0 0 0 8px rgba(229,72,77,.25); } }
 .rec-count { font-size: 2rem; font-weight: 800; color: #ffc94a; text-align: center; }
 .rec-modal audio { width: 100%; }
+
+/* اختصارات لوحة المفاتيح */
+.keys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px 18px; margin-top: 10px; }
+.key-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 9px; background: #151a30; }
+.kbds { display: inline-flex; gap: 4px; align-items: center; direction: ltr; }
+.kbds i { opacity: .5; font-style: normal; }
+kbd { font: 600 .8rem ui-monospace, monospace; padding: 3px 8px; border-radius: 6px; background: #252b48; border: 1px solid #3a4270; border-bottom-width: 3px; color: #ffe8a8; }
