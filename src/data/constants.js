@@ -147,3 +147,26 @@ export const TRANSITIONS = [
   { id: 'white', label: '⬜ وميض أبيض (حلم/ذكرى)' },
   { id: 'cut', label: '✂ قطع مباشر' },
 ];
+
+// مؤثرات صوتية كرتونية لكل سطر (تُركَّب برمجياً، تبدأ مع بداية السطر)
+export const SFX = [
+  { id: '', label: '🔈 بلا مؤثر' },
+  { id: 'knock', label: '🚪 طرق على الباب' },
+  { id: 'doorbell', label: '🔔 جرس الباب' },
+  { id: 'phone', label: '📱 رنين هاتف' },
+  { id: 'applause', label: '👏 تصفيق جمهور' },
+  { id: 'boing', label: '🦘 نطّة كرتونية' },
+  { id: 'magic', label: '✨ سحر وبريق' },
+  { id: 'drumroll', label: '🥁 قرع طبول (تشويق)' },
+  { id: 'dun', label: '🎻 دن دن دن! (صدمة درامية)' },
+  { id: 'trombone', label: '🎺 وا وا واااه (فشل مضحك)' },
+  { id: 'tada', label: '🎉 تاداا! (نجاح)' },
+  { id: 'crash', label: '💥 تحطّم' },
+  { id: 'slip', label: '🍌 انزلاق' },
+  { id: 'pop', label: '🎈 فرقعة' },
+  { id: 'whistle', label: '😗 صفير إعجاب' },
+  { id: 'clock', label: '⏰ دقات ساعة' },
+  { id: 'birds', label: '🐦 زقزقة عصافير' },
+  { id: 'wind', label: '🌬 هبّة ريح' },
+  { id: 'heartbeat', label: '💓 دقات قلب' },
+];

@@ -10,11 +10,11 @@ for (const [i,title] of ['فانوس العاصفة', 'مفاجأة العيد']
   console.log('cards', await p.locator('.story-card').count());
   await p.click(`.story-card:has-text("${title}")`); await p.waitForTimeout(300);
   await p.click('.modal .btn.primary'); await p.waitForTimeout(3000);
-  console.log(await p.evaluate(() => { const x = window.__hakaya.project; return JSON.stringify(x.scenes.map(s => ({w:s.weather,l:s.lighting,seat:s.seated,c:s.cast,props:s.props, n:s.lines.length, first:s.lines[0].char, lp:s.lines.map(l=>l.prop||'').join(',')}))); }));
-  await p.click('#btnPlay'); await p.waitForTimeout(9000);
+  console.log(await p.evaluate(() => { const x = window.__hakaya.project; return JSON.stringify(x.scenes.map(s => ({w:s.weather,l:s.lighting,seat:s.seated,c:s.cast,props:s.props, n:s.lines.length, first:s.lines[0].char, lp:s.lines.map(l=>(l.prop||'')+':'+(l.sfx||'')).join(',')}))); }));
+  
   await p.screenshot({ path: SP + `/st${i}a.png` });
   await p.locator('.scene-item').nth(1).click().catch(()=>{}); await p.waitForTimeout(3000);
-  await p.click('#btnPlay'); await p.waitForTimeout(9000);
+  
   await p.screenshot({ path: SP + `/st${i}b.png` });
 }
 await b.close();

@@ -177,6 +177,52 @@ function addChirp(L, R, t, f0, f1, dur, amp, pan) {
   }
 }
 
+function addBurst(L, R, t, dur, amp, lp = 0.3, decay = 8, pan = 0) {
+  // دفقة ضجيج قصيرة بغلاف أسّي (تصفيق، تحطّم، فرقعة)
+  const start = Math.floor(t * SR), n = Math.floor(dur * SR);
+  let y = 0;
+  for (let i = 0; i < n && start + i < L.length; i++) {
+    y += ((Math.random() * 2 - 1) - y) * lp;
+    const s = y * amp * Math.exp(-(i / SR) * decay) * Math.min(1, i / 30);
+    L[start + i] += s * (1 - pan) * 0.5; R[start + i] += s * (1 + pan) * 0.5;
+  }
+}
+function addBell(L, R, t, freq, dur, amp, pan = 0) {
+  // جرس: جزئيات غير متناسقة بتخامد
+  const start = Math.floor(t * SR), n = Math.floor(dur * SR);
+  const parts = [[1, 1], [2.76, 0.4], [5.4, 0.2], [8.9, 0.08]];
+  for (let i = 0; i < n && start + i < L.length; i++) {
+    const tt = i / SR; let s = 0;
+    for (const [m, g] of parts) s += Math.sin(2 * Math.PI * freq * m * tt) * g * Math.exp(-tt * (2.5 + m));
+    s *= amp * Math.min(1, i / 40);
+    L[start + i] += s * (1 - pan) * 0.5; R[start + i] += s * (1 + pan) * 0.5;
+  }
+}
+export function lineSfx(L, R, id, t) {
+  const r = rng(seedOf(id + Math.round(t * 10)));
+  switch (id) {
+    case 'knock': for (let k = 0; k < 3; k++) { addDrum(L, R, t + k * 0.22, 'D', 0.32); addBurst(L, R, t + k * 0.22, 0.06, 0.25, 0.5, 60); } break;
+    case 'doorbell': addBell(L, R, t, 659, 1.2, 0.22); addBell(L, R, t + 0.55, 523, 1.6, 0.22); break;
+    case 'phone': for (let k = 0; k < 2; k++) for (let j = 0; j < 14; j++) addChirp(L, R, t + k * 1.1 + j * 0.05, j % 2 ? 1400 : 1750, j % 2 ? 1400 : 1750, 0.05, 0.22, 0.3); break;
+    case 'applause': for (let k = 0; k < 140; k++) addBurst(L, R, t + r() * 2.6, 0.05, 0.12 + r() * 0.1, 0.6 + r() * 0.3, 70, r() * 1.6 - 0.8); break;
+    case 'boing': { const start = Math.floor(t * SR), n = Math.floor(0.6 * SR); let ph = 0;
+      for (let i = 0; i < n && start + i < L.length; i++) { const tt = i / SR; ph += (180 + 220 * tt / 0.6 + 60 * Math.sin(2 * Math.PI * 14 * tt)) / SR; const s = Math.sin(2 * Math.PI * ph) * Math.exp(-tt * 4) * 0.25; L[start + i] += s; R[start + i] += s; } break; }
+    case 'magic': for (let k = 0; k < 10; k++) addBell(L, R, t + k * 0.07, 1046 * Math.pow(2, k / 7), 0.6, 0.09, k % 2 ? 0.5 : -0.5); break;
+    case 'drumroll': for (let k = 0; k < 40; k++) addDrum(L, R, t + k * 0.05, 'T', 0.06 + 0.12 * k / 40); addDrum(L, R, t + 2.05, 'D', 0.4); addBurst(L, R, t + 2.05, 0.9, 0.12, 0.8, 4); break;
+    case 'dun': [[0, 147, 0.35], [0.4, 139, 0.35], [0.8, 131, 1.6]].forEach(([d, f, len]) => { addTone(L, R, t + d, f, len, 0.18, 0, 'brass', 0.002); addTone(L, R, t + d, f / 2, len, 0.14, 0, 'brass', 0.002); addPad(L, R, t + d, [f, f * 1.19], len, 0.18); }); addDrum(L, R, t + 0.8, 'D', 0.35); break;
+    case 'trombone': [[0, 233, 0.35], [0.4, 220, 0.35], [0.8, 208, 0.35], [1.2, 196, 1.2]].forEach(([d, f, len], k) => addTone(L, R, t + d, f, len, 0.4, 0, 'brass', k === 3 ? 0.025 : 0.004)); break;
+    case 'tada': addTone(L, R, t, 523, 0.14, 0.3, 0, 'brass'); addTone(L, R, t + 0.15, 784, 0.9, 0.3, 0, 'brass'); addTone(L, R, t + 0.15, 659, 0.9, 0.22, 0, 'brass'); addTone(L, R, t + 0.15, 1046, 0.9, 0.16, 0, 'brass'); addBurst(L, R, t + 0.15, 0.6, 0.1, 0.9, 6); break;
+    case 'crash': addBurst(L, R, t, 1.4, 0.5, 0.7, 3.5); addDrum(L, R, t, 'D', 0.5); for (let k = 0; k < 12; k++) addBell(L, R, t + 0.05 + r() * 0.6, 1800 + r() * 2500, 0.4, 0.03, r() * 2 - 1); break;
+    case 'slip': addChirp(L, R, t, 1600, 300, 0.45, 0.16, 0); addDrum(L, R, t + 0.55, 'D', 0.4); break;
+    case 'pop': addBurst(L, R, t, 0.08, 0.6, 0.9, 50); addChirp(L, R, t, 900, 300, 0.06, 0.15, 0); break;
+    case 'whistle': addChirp(L, R, t, 900, 2200, 0.32, 0.25, 0); addChirp(L, R, t + 0.4, 2200, 700, 0.6, 0.25, 0); break;
+    case 'clock': for (let k = 0; k < 6; k++) addBell(L, R, t + k * 0.5, k % 2 ? 2400 : 2000, 0.08, 0.12, k % 2 ? 0.3 : -0.3); break;
+    case 'birds': for (let k = 0; k < 7; k++) { const tt = t + r() * 2.2, f = 2600 + r() * 1800; addChirp(L, R, tt, f, f * 1.3, 0.08, 0.12, r() * 2 - 1); addChirp(L, R, tt + 0.1, f * 1.2, f, 0.07, 0.1, r() * 2 - 1); } break;
+    case 'wind': addNoise(L, R, t, 2.5, 1.2, { lp: 0.03, lfo: 0.6, lfoDepth: 0.8 }); break;
+    case 'heartbeat': for (let k = 0; k < 4; k++) { addDrum(L, R, t + k * 0.8, 'D', 0.4); addDrum(L, R, t + k * 0.8 + 0.22, 'D', 0.28); } break;
+  }
+}
+
 // ---------- التأليف ----------
 function compose(L, R, mood, dur, seed) {
   const st = STYLE[mood] || STYLE.warm;
@@ -335,6 +381,7 @@ function effects(L, R, timeline) {
     else if (em === 'sparkle') { for (let k = 0; k < 4; k++) addChirp(L, R, t0 + k * 0.07, 2400 + k * 300, 2600 + k * 300, 0.12, 0.035, k % 2 ? 0.4 : -0.4); }
     else if (em === 'idea') { addChirp(L, R, t0, 1046, 1046, 0.18, 0.06, 0); addChirp(L, R, t0 + 0.12, 1568, 1568, 0.3, 0.06, 0); }
     else if (em === 'sweat') addChirp(L, R, t0, 1200, 500, 0.2, 0.05, 0);
+    if (e.line.sfx) lineSfx(L, R, e.line.sfx, e.start + 0.05);
     if (e.shotType === 'crash') { addNoise(L, R, e.start + 0.12, 0.26, 0.22, { lp: 0.35, lfo: 2, lfoDepth: 0.6 }); addChirp(L, R, e.start + 0.18, 300, 1400, 0.18, 0.07, 0); addDrum(L, R, e.start + 0.35, 'D', 0.2); }
     const pan = 0;
     if (act === 'approach' || act === 'step_back' || act === 'come_forward') {

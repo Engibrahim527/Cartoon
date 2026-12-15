@@ -1,6 +1,6 @@
 // كاتب القصص بالذكاء الاصطناعي: يحوّل فكرة قصيرة إلى سيناريو كامل (مشاهد، ديكورات، طاقم، حوار
 // بانفعالات وحركات ولقطات) عبر Claude، بمفتاح المستخدم نفسه المحفوظ على جهازه فقط.
-import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS } from '../data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, SFX } from '../data/constants.js';
 import { WEATHERS } from '../engine/weather.js';
 import { PROPS } from '../engine/props.js';
 import { MOODS } from '../audio/music.js';
@@ -42,8 +42,9 @@ function schema(charIds) {
       action: { type: 'string', enum: ids(ACTIONS) },
       shot: { type: 'string', enum: ids(SHOTS) },
       prop: { type: 'string', enum: ['keep', ...ids(PROPS)] },
+      sfx: { type: 'string', enum: ['none', ...ids(SFX).filter(Boolean)] },
     },
-    required: ['char', 'text', 'emotion', 'action', 'shot', 'prop'],
+    required: ['char', 'text', 'emotion', 'action', 'shot', 'prop', 'sfx'],
     additionalProperties: false,
   };
   const scene = {
@@ -116,6 +117,9 @@ ${describe(WEATHERS)}
 
 الانتقال من نهاية كل مشهد إلى الذي يليه (transition): fade في الغالب، iris للنهايات الكرتونية المرحة، wipe للانتقال إلى مكان آخر، white للأحلام والذكريات، cut للمفاجآت السريعة:
 ${describe(TRANSITIONS)}
+
+المؤثرات الصوتية (sfx): none في أغلب الأسطر، واستخدم مؤثراً حين يخدم الحدث أو الكوميديا (طرق الباب قبل دخول ضيف، «وا وا واااه» بعد فشل مضحك، قرع طبول قبل كشف سرّ). لا تزد عن مؤثر أو اثنين في المشهد:
+${describe(SFX.filter((x) => x.id))}
 
 اللقطة crash (تقريب صادم) مناسبة للحظات المفاجأة والصدمة المضحكة، فلا تكثر منها.`;
 }
@@ -200,6 +204,7 @@ export function toProject(data, characters) {
       action: has(ACTIONS, l.action) ? l.action : 'none',
       shot: has(SHOTS, l.shot) ? l.shot : 'auto',
       ...(has(PROPS, l.prop) ? { prop: l.prop } : {}),
+      ...(l.sfx && l.sfx !== 'none' && has(SFX, l.sfx) ? { sfx: l.sfx } : {}),
     }));
     scenes.push(sc);
   }

@@ -8,7 +8,7 @@ import './styles.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Stage } from './engine/stage.js';
 import { Director } from './engine/director.js';
-import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, label } from './data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, TRANSITIONS, SFX, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
 import {
   loadProject, saveProject, sampleProject, newScene, newLine, uid,
@@ -485,7 +485,8 @@ function renderLines() {
           select(actionList(), line.action, change('action'), { title: 'الحركة' }),
           select(EMOTES, line.emote || 'auto', (v) => { if (v === 'auto') delete line.emote; else line.emote = v; persist(); timelineDirty = true; }, { title: 'رمز كرتوني فوق الرأس' }),
           select([{ id: '', label: '🤲 يحمل: كما هو' }, ...PROPS.map((p) => ({ id: p.id, label: p.id === 'none' ? '🤲 يترك ما في يده' : p.label }))], line.prop || '', (v) => { if (v) line.prop = v; else delete line.prop; persist(); timelineDirty = true; }, { title: 'ما تحمله الشخصية من هذا السطر فصاعداً' }),
-          select(line.cam?.from ? [...SHOTS, { id: 'custom', label: '📷 زاوية مخصّصة' }] : SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
+          select(line.cam?.from ? [...SHOTS, { id: 'custom', label: '📷 زاوية مخصّصة' }] : SHOTS, line.shot, change('shot'), { title: 'اللقطة' }),
+          select(SFX, line.sfx || '', (v) => { if (v) line.sfx = v; else delete line.sfx; persist(); timelineDirty = true; }, { title: 'مؤثر صوتي مع بداية السطر', class: 'span2' })),
         h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),
         h('div', { class: 'tools' },
           h('button', { title: 'معاينة هذا السطر', onclick: () => previewLine(i) }, '▶ معاينة'),

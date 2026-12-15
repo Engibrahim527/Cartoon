@@ -5,7 +5,7 @@ import { toProject } from '../ai/storyWriter.js';
 // الحقل السادس اختياري: الشيء الذي تحمله الشخصية (prop)
 const S = (name, set, music, lines, opts = {}) => ({
   name, set, music, ...opts,
-  lines: lines.trim().split('\n').map((r) => { const [char, emotion, action, shot, text, prop] = r.trim().split('|'); return { char, emotion, action, shot, text, ...(prop ? { prop } : {}) }; }),
+  lines: lines.trim().split('\n').map((r) => { const [char, emotion, action, shot, text, prop, sfx] = r.trim().split('|'); return { char, emotion, action, shot, text, ...(prop ? { prop } : {}), ...(sfx ? { sfx } : {}) }; }),
 });
 const cast = (s) => ({ ...s, cast: [...new Set(s.lines.map((l) => l.char))].filter((id) => id !== 'narrator') });
 
@@ -105,7 +105,7 @@ STORIES.push(
     scenes: [
       S('المشهد ١: انقطاع الكهرباء', 'livingroom', 'mystery', `
         narrator|neutral|none|wide|في ليلة عاصفة من ليالي الشتاء، كان البيت دافئاً... حتى انطفأ كل شيء.
-        zaid|scared|none|close|ماما! انقطعت الكهرباء! لا أرى شيئاً!
+        zaid|scared|none|close|ماما! انقطعت الكهرباء! لا أرى شيئاً!||heartbeat
         mariam|neutral|talk|auto|لا تخف يا زيد، إنها العاصفة فقط. ابقَ مكانك.
         jana|surprised|point|auto|انظروا! الجدّة تحمل شيئاً يلمع!|
         um_salem|happy|show|medium|هذا فانوس جدّكم. أضاء لنا ليالي كثيرة قبل أن تأتي الكهرباء.|lantern
@@ -132,13 +132,13 @@ STORIES.push(
         sami|thinking|think|auto|سأتركها هنا تحت المقعد. لن يراها أحد.|none
         layla|neutral|step_back|auto|أتمنى ذلك... جدّي يرى كل شيء!`, { weather: 'leaves', lighting: 'morning' }),
       S('المشهد ٢: أين الهدية؟', 'garden', 'mystery', `
-        sami|scared|none|close|الهدية اختفت! بحثت تحت المقعد ثلاث مرات!
+        sami|scared|none|close|الهدية اختفت! بحثت تحت المقعد ثلاث مرات!||dun
         layla|angry|hips|auto|قلت لك إنه مكان سيئ للإخفاء!
-        abu_salem|laugh|walk_in|wide|هل تبحثان عن هذه يا أحفادي؟|gift
+        abu_salem|laugh|walk_in|wide|هل تبحثان عن هذه يا أحفادي؟|gift|tada
         sami|surprised|facepalm|close|جدّي! وجدتَها؟!
         abu_salem|happy|give|medium|وجدتُها، ولم أفتحها. المفاجأة الحقيقية أنكما فكّرتما فيّ.|gift
         layla|shy|heart|close|كل عام وأنت بخير يا أحلى جدّ!
-        abu_salem|proud|cheer|low|وكل عام وأنتما فرحة هذا البيت! عيدكم مبارك!`, { weather: 'confetti', lighting: 'golden' }),
+        abu_salem|proud|cheer|low|وكل عام وأنتما فرحة هذا البيت! عيدكم مبارك!||applause`, { weather: 'confetti', lighting: 'golden' }),
     ],
   },
 );
