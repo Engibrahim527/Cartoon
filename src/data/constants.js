@@ -120,3 +120,12 @@ export const AGES = [
 ];
 
 export const label = (list, id) => (list.find((x) => x.id === id) || list[0]).label;
+
+export const LIGHTINGS = [
+  { id: 'default', label: 'كما صُمّم الديكور' },
+  { id: 'morning', label: '🌅 صباح باكر' },
+  { id: 'noon', label: '☀ ظهيرة ساطعة' },
+  { id: 'golden', label: '🌇 غروب ذهبي' },
+  { id: 'night', label: '🌙 ليل' },
+  { id: 'dramatic', label: '🎭 إضاءة درامية' },
+];

@@ -30,6 +30,16 @@ const GradeShader = {
     }`,
 };
 
+const TMP = new THREE.Color();
+export const LIGHTING = {
+  default: { sun: 1, lamp: 1, exposure: 1, bloom: 0, grade: [1, 1, 1], env: 1 },
+  morning: { sun: 0.95, lamp: 0.6, exposure: 0.97, bloom: -0.1, grade: [0.97, 1.0, 1.06], env: 1.0, tint: [0.85, 0.92, 1.0], tintAmt: 0.35 },
+  noon: { sun: 1.08, lamp: 0.5, exposure: 1.0, bloom: -0.2, grade: [1.03, 1.02, 0.96], env: 1.1, tint: [1, 0.98, 0.94], tintAmt: 0.3 },
+  golden: { sun: 0.95, lamp: 1.0, exposure: 1.0, bloom: 0.25, grade: [1.12, 0.98, 0.82], env: 0.9, tint: [1.0, 0.62, 0.3], tintAmt: 0.6 },
+  night: { sun: 0.28, lamp: 1.35, exposure: 0.85, bloom: 0.35, grade: [0.78, 0.86, 1.12], env: 0.35, tint: [0.45, 0.55, 1.0], tintAmt: 0.7 },
+  dramatic: { sun: 0.55, lamp: 1.6, exposure: 0.95, bloom: 0.2, grade: [1.08, 0.94, 0.9], env: 0.45, tint: [1, 0.8, 0.7], tintAmt: 0.3 },
+};
+
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
@@ -88,6 +98,7 @@ export class Stage {
   }
 
   loadSet(id) {
+    this._fogColor = null;
     if (this.setGroup) {
       this.scene.remove(this.setGroup);
       this.setGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
@@ -100,6 +111,30 @@ export class Stage {
     this.renderer.toneMappingExposure = info.exposure ?? 1;
     this.bloom.strength = info.bloom ?? 0.4;
     this.grade.uniforms.grade.value.set(...(info.grade || [1, 1, 1]));
+    this._lights = [];
+    info.group.traverse((o) => { if (o.isLight) this._lights.push({ o, i: o.intensity, c: o.color.clone() }); });
+    this.lighting = 'default';
+  }
+
+  // إضاءة حسب وقت اليوم فوق تصميم الديكور الأصلي: تُعدّل الأضواء والتعريض وتدرّج الألوان
+  setLighting(mode = 'default') {
+    if (!this.setInfo) return;
+    const L = LIGHTING[mode] || LIGHTING.default;
+    const info = this.setInfo;
+    for (const { o, i, c } of this._lights) {
+      const sun = o.isDirectionalLight || o.isHemisphereLight || o.isAmbientLight;
+      o.intensity = i * (sun ? L.sun : L.lamp);
+      o.color.copy(c);
+      if (sun && L.tint) o.color.lerp(TMP.setRGB(...L.tint), L.tintAmt);
+    }
+    this.renderer.toneMappingExposure = (info.exposure ?? 1) * L.exposure;
+    this.bloom.strength = Math.max(0, (info.bloom ?? 0.4) + L.bloom);
+    const g = info.grade || [1, 1, 1];
+    this.grade.uniforms.grade.value.set(g[0] * L.grade[0], g[1] * L.grade[1], g[2] * L.grade[2]);
+    this.scene.environmentIntensity = (info.env ?? 0.4) * L.env;
+    if (this.scene.fog?.color && !this._fogColor) this._fogColor = this.scene.fog.color.clone();
+    if (this.scene.fog && this._fogColor) this.scene.fog.color.copy(this._fogColor).multiply(TMP.setRGB(...L.grade).multiplyScalar(L.sun > 0.5 ? 1 : 0.5));
+    this.lighting = mode;
   }
 
   render(t, focusDist) {

@@ -7,7 +7,7 @@ import './styles.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Stage } from './engine/stage.js';
 import { Director } from './engine/director.js';
-import { EMOTIONS, ACTIONS, SHOTS, SETS, label } from './data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS, label } from './data/constants.js';
 import { PRESET_CHARACTERS } from './data/characters.js';
 import {
   loadProject, saveProject, sampleProject, newScene, newLine, uid,
@@ -258,6 +258,7 @@ function renderScenes() {
     h('div', { class: 'section-title' }, 'إعدادات المشهد الحالي'),
     h('label', { class: 'field' }, 'اسم المشهد', h('input', { value: sc.name, onchange: (e) => { sc.name = e.target.value; persist(); renderScenes(); } })),
     h('label', { class: 'field' }, 'الديكور', select(SETS, sc.set, (v) => { sc.set = v; persist(); ensureSceneLoaded(); renderScenes(); })),
+    h('label', { class: 'field' }, 'الإضاءة ووقت اليوم', select(LIGHTINGS, sc.lighting || 'default', (v) => { sc.lighting = v; persist(); stage.setLighting(v); })),
     h('div', { class: 'section-title' }, 'الموسيقى والصوت'),
     h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; })),
     h('label', { class: 'field' }, 'مستوى الموسيقى', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sc.musicVol ?? 0.55, onchange: (e) => { sc.musicVol = +e.target.value; persist(); } })),

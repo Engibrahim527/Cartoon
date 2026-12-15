@@ -1,6 +1,6 @@
 // كاتب القصص بالذكاء الاصطناعي: يحوّل فكرة قصيرة إلى سيناريو كامل (مشاهد، ديكورات، طاقم، حوار
 // بانفعالات وحركات ولقطات) عبر Claude، بمفتاح المستخدم نفسه المحفوظ على جهازه فقط.
-import { EMOTIONS, ACTIONS, SHOTS, SETS } from '../data/constants.js';
+import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS } from '../data/constants.js';
 import { MOODS } from '../audio/music.js';
 import { newScene, newLine } from '../data/project.js';
 
@@ -49,10 +49,11 @@ function schema(charIds) {
       name: str,
       set: { type: 'string', enum: ids(SETS) },
       music: { type: 'string', enum: ids(MOODS).filter((m) => m !== 'auto') },
+      lighting: { type: 'string', enum: ids(LIGHTINGS) },
       cast: { type: 'array', items: { type: 'string', enum: charIds } },
       lines: { type: 'array', items: line },
     },
-    required: ['name', 'set', 'music', 'cast', 'lines'],
+    required: ['name', 'set', 'music', 'lighting', 'cast', 'lines'],
     additionalProperties: false,
   };
   return {
@@ -95,7 +96,10 @@ ${describe(ACTIONS)}
 ${describe(SHOTS)}
 
 الموسيقى:
-${describe(MOODS.filter((m) => m.id !== 'auto'))}`;
+${describe(MOODS.filter((m) => m.id !== 'auto'))}
+
+الإضاءة (default تُبقي إضاءة الديكور كما صُمّمت، واختر غيرها حين يخدم المشهد):
+${describe(LIGHTINGS)}`;
 }
 
 function userPrompt({ idea, scenes, linesPerScene, audience, genre, existing }) {
@@ -169,6 +173,7 @@ export function toProject(data, characters) {
     const cast = [...new Set([...(s.cast || []).filter((id) => known.has(id)), ...lines.map((l) => l.char)])];
     const sc = newScene(s.name || `المشهد ${scenes.length + 1}`, has(SETS, s.set) ? s.set : 'majlis', cast);
     if (has(MOODS, s.music)) sc.music = s.music;
+    if (has(LIGHTINGS, s.lighting) && s.lighting !== 'default') sc.lighting = s.lighting;
     sc.lines = lines.map((l) => newLine(l.char, l.text.trim(), {
       emotion: has(EMOTIONS, l.emotion) ? l.emotion : 'neutral',
       action: has(ACTIONS, l.action) ? l.action : 'none',
