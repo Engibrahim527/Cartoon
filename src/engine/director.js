@@ -58,10 +58,11 @@ export class Director {
   }
 
   resetPose() {
-    for (const p of this.performers.values()) {
+    for (const [pid, p] of this.performers) {
       p.root.position.copy(p.home); p.setYaw(p.homeYaw); p.root.visible = true;
       p.walk = null; p.action = null; p.speech = null; p.setEmotion('neutral'); p.lookTarget = null;
       p.setSeated(this.scene?.seated ? 1 : 0);
+      p.clearProps(); p.holdAt(-1, this.scene?.props?.[pid] || null);
     }
   }
 
@@ -145,6 +146,14 @@ export class Director {
       if (!p) continue;
       p.setEmotion(e.line.emotion);
       const act = e.line.action;
+      if (e.line.prop) p.holdAt(e.walkStart, e.line.prop);
+      if (act === 'give') {
+        // التسليم في منتصف مدّ اليد: يختفي من يد المتكلم ويظهر في يد المستمع
+        let toId = e.listener !== e.line.char ? e.listener : null;
+        if (!toId) { let bd = 1e9; for (const [oid, o] of this.performers) if (o !== p) { const dd = o.home.distanceTo(p.home); if (dd < bd) { bd = dd; toId = oid; } } }
+        const to = toId && this.performers.get(toId), id = p.propAt(e.start + 0.5);
+        if (to && id) { p.holdAt(e.start + 1.0, null); to.holdAt(e.start + 1.0, id); to.playAction('show', e.start + 0.9, 1.6); }
+      }
       if (act === 'walk_in') {
         const side = p.home.x >= 0 ? 1 : -1;
         p.root.position.set(p.home.x + side * 4.5, 0, p.home.z + 0.6);

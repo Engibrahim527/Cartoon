@@ -35,6 +35,9 @@ export const ACTIONS = [
   { id: 'turn', label: 'يلتفت للخلف' },
   { id: 'sit', label: 'يجلس' },
   { id: 'stand', label: 'يقف' },
+  { id: 'show', label: 'يرفع ما في يده' },
+  { id: 'give', label: 'يناول ما في يده' },
+  { id: 'drink', label: 'يشرب' },
 ];
 
 export const SHOTS = [

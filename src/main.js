@@ -25,6 +25,7 @@ import { prepareCards, drawIntro, drawCredits, INTRO_DUR, creditsDur } from './e
 import { MOODS, sceneSoundtrack, duckCurve, cardMusic } from './audio/music.js';
 import { STORIES, storyProject } from './data/stories.js';
 import { WEATHERS } from './engine/weather.js';
+import { PROPS } from './engine/props.js';
 import { listMotions, ensureMotions, saveMotion, deleteMotion, renameMotion, isMotion, motionId, motionMeta, MOTION_PREFIX } from './anim/motion.js';
 import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
 
@@ -416,6 +417,7 @@ function renderLines() {
           select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
           select(EMOTIONS, line.emotion, change('emotion'), { title: 'الانفعال' }),
           select(actionList(), line.action, change('action'), { title: 'الحركة' }),
+          select([{ id: '', label: '🤲 يحمل: كما هو' }, ...PROPS.map((p) => ({ id: p.id, label: p.id === 'none' ? '🤲 يترك ما في يده' : p.label }))], line.prop || '', (v) => { if (v) line.prop = v; else delete line.prop; persist(); timelineDirty = true; }, { title: 'ما تحمله الشخصية من هذا السطر فصاعداً' }),
           select(line.cam?.from ? [...SHOTS, { id: 'custom', label: '📷 زاوية مخصّصة' }] : SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
         h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),
         h('div', { class: 'tools' },

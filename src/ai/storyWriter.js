@@ -2,6 +2,7 @@
 // بانفعالات وحركات ولقطات) عبر Claude، بمفتاح المستخدم نفسه المحفوظ على جهازه فقط.
 import { EMOTIONS, ACTIONS, SHOTS, SETS, LIGHTINGS } from '../data/constants.js';
 import { WEATHERS } from '../engine/weather.js';
+import { PROPS } from '../engine/props.js';
 import { MOODS } from '../audio/music.js';
 import { newScene, newLine } from '../data/project.js';
 
@@ -40,8 +41,9 @@ function schema(charIds) {
       emotion: { type: 'string', enum: ids(EMOTIONS) },
       action: { type: 'string', enum: ids(ACTIONS) },
       shot: { type: 'string', enum: ids(SHOTS) },
+      prop: { type: 'string', enum: ['keep', ...ids(PROPS)] },
     },
-    required: ['char', 'text', 'emotion', 'action', 'shot'],
+    required: ['char', 'text', 'emotion', 'action', 'shot', 'prop'],
     additionalProperties: false,
   };
   const scene = {
@@ -104,6 +106,9 @@ ${describe(MOODS.filter((m) => m.id !== 'auto'))}
 
 الإضاءة (default تُبقي إضاءة الديكور كما صُمّمت، واختر غيرها حين يخدم المشهد):
 ${describe(LIGHTINGS)}
+
+الأشياء المحمولة (prop): keep تعني لا تغيير، وأي شيء آخر تمسكه الشخصية المتكلمة من هذا السطر فصاعداً، وnone تتركه. استخدم الحركات show (يرفع ما في يده) وgive (يناوله لمن يحاوره) وdrink (يشرب) مع الأشياء المناسبة:
+${describe(PROPS)}
 
 الطقس والأجواء (none في الغالب؛ استخدم الطقس حين يخدم الحبكة أو الجو: مطر للحزن، عاصفة للتشويق، يراعات لليالي الهادئة، قصاصات للاحتفال، ولا تضع مطراً أو ثلجاً داخل الغرف):
 ${describe(WEATHERS)}`;
@@ -187,6 +192,7 @@ export function toProject(data, characters) {
       emotion: has(EMOTIONS, l.emotion) ? l.emotion : 'neutral',
       action: has(ACTIONS, l.action) ? l.action : 'none',
       shot: has(SHOTS, l.shot) ? l.shot : 'auto',
+      ...(has(PROPS, l.prop) ? { prop: l.prop } : {}),
     }));
     scenes.push(sc);
   }

@@ -1,5 +1,6 @@
 // "الممثل": يحرّك الشخصية — تنفّس، رمش، نظر، انفعالات، حركات، مشي، وحركة الشفاه.
 import * as THREE from 'three';
+import { makeProp } from './props.js';
 import { isMotion, motionId, getMotion, sampleQuat, sampleVec, clipTime } from '../anim/motion.js';
 
 const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -26,6 +27,9 @@ const EMO_KEYS = Object.keys(EMO.neutral).concat('browAsym');
 // أوضاع الذراعين للحركات. لكل ذراع: ux (رفع أمامي، سالب = للأمام)، uz (إبعاد للخارج)، uy (لف)، lx (ثني المرفق)
 // "main" هو الذراع المستخدم في الحركات بيد واحدة.
 const REST = { ux: 0.05, uz: 0.12, uy: 0, lx: -0.15, lz: 0 };
+const HOLD = { ux: -0.4, uz: 0.16, uy: 0.15, lx: -1.25, lz: 0 };
+const TWO_HANDED = new Set(['clap', 'cheer', 'cross', 'shrug', 'hips', 'bow', 'jump', 'think']);
+const PV = new THREE.Vector3();
 const SIT_THIGH = 1.45;
 const MQ = new THREE.Quaternion(), MQ2 = new THREE.Quaternion(), MV = new THREE.Vector3();
 
@@ -67,6 +71,10 @@ function armPose(action, isMain, t, k) {
     case 'bow': return { ux: -0.3, uz: -0.25, uy: 0, lx: -1.0, lz: 0 };
     case 'jump': return { ux: -0.2, uz: 2.0 * k, uy: 0, lx: -0.4, lz: 0 };
     case 'heart': return isMain ? { ux: -0.35, uz: -0.5, uy: 0, lx: -1.95, lz: 0 } : REST;
+    // اليد غير الرئيسية هي التي تحمل الأشياء
+    case 'show': return isMain ? REST : { ux: -1.15, uz: 0.05, uy: 0.35, lx: -0.75, lz: 0 };
+    case 'give': return isMain ? REST : { ux: -1.25, uz: -0.05, uy: 0.25, lx: -0.2, lz: 0 };
+    case 'drink': return isMain ? REST : { ux: -0.55, uz: -0.35, uy: 0.2, lx: -2.25, lz: 0 };
     default: return REST;
   }
 }
@@ -96,6 +104,25 @@ export class Performer {
   }
 
   // ---- الجلوس: وضعية مستمرة تتغير بأحداث sit/stand ----
+  // ---- الأشياء المحمولة: سلسلة أحداث زمنية تُعاد بناؤها عند التقديم والتأخير ----
+  clearProps() { this.propEvents = []; }
+  holdAt(t, id) { (this.propEvents ||= []).push({ t, id: id && id !== 'none' ? id : null }); this.propEvents.sort((a, b) => a.t - b.t); }
+  propAt(t) { let id = null; for (const e of this.propEvents || []) if (e.t <= t) id = e.id; return id; }
+  handWorld(i, out) { return this.rig.arms[i].hand.getWorldPosition(out); }
+  updateProp(t) {
+    const id = this.propAt(t);
+    if (id !== this.propId) {
+      if (this.propObj) { this.root.remove(this.propObj); this.propObj = null; }
+      this.propId = id;
+      if (id) { this.propObj = makeProp(id); if (this.propObj) this.root.add(this.propObj); }
+    }
+    if (!this.propObj) return;
+    this.root.updateMatrixWorld(true);
+    this.handWorld(1, PV);
+    this.propObj.position.copy(this.root.worldToLocal(PV));
+    const ws = this.root.getWorldScale(MV).x || 1;
+    this.propObj.scale.setScalar((this.propScale ?? 1) / ws);
+  }
   sitAt(t, v) { this.posture = { from: this.sitValue(t), to: v, start: t }; }
   setSeated(v) { this.posture = { from: v, to: v, start: -1 }; }
   sitValue(t) { const p = this.posture; return lerp(p.from, p.to, ease((t - p.start) / 0.9)); }
@@ -236,6 +263,11 @@ export class Performer {
       // جالساً بلا حركة: اليدان على الفخذين
       if (S > 0) { const f = S * (1 - kk); tgt.ux -= 0.45 * f; tgt.lx -= 0.55 * f; tgt.uz -= 0.04 * f; }
       tgt.uz += P.breath * 0.02;
+      // يحمل شيئاً: اليد غير الرئيسية تمسكه أمام الجسم ما لم تكن الحركة باليدين
+      if (!isMain && this.propAt(t) && !(gestureId && TWO_HANDED.has(gestureId)) && !(act === 'show' || act === 'give' || act === 'drink')) {
+        const f = 1 - (walking ? 0.3 : 0);
+        for (const key in HOLD) tgt[key] = lerp(tgt[key], HOLD[key], f);
+      }
       const st = this.armState[i];
       const spd = gestureId === 'talk' || gestureId === 'clap' || gestureId === 'wave' ? 18 : 9;
       for (const key in tgt) st[key] = damp(st[key], tgt[key], spd, dt);
@@ -290,6 +322,7 @@ export class Performer {
     this.mouth.round = damp(this.mouth.round, mo.round, 18, dt);
     P.mouth = this.mouth;
     this.applyPose(P, t, dt);
+    this.updateProp(t);
   }
 
   // ---- تطبيق مقطع الحركة على الهيكل المبني بالكود ----

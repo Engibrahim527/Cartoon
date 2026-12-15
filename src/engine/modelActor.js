@@ -175,6 +175,10 @@ export function createModelActor(inst, def) {
 }
 
 class ModelPerformer extends Performer {
+  handWorld(i, out) {
+    const n = this.hum.getRawBoneNode(i === 1 ? 'leftHand' : 'rightHand') || this.hum.getRawBoneNode(i === 1 ? 'leftLowerArm' : 'rightLowerArm');
+    return n.getWorldPosition(out);
+  }
   constructor(root, inner, inst) {
     super(root);
     this.inner = inner;
