@@ -1,4 +1,5 @@
 // استوديو حكايا — الواجهة الرئيسية
+import { startTour, shouldTour } from './ui/tour.js';
 import '@fontsource/cairo/400.css';
 import '@fontsource/cairo/700.css';
 import '@fontsource/cairo/800.css';
@@ -716,6 +717,7 @@ function openProjectMenu() {
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('بدء فيلم جديد؟ سيُستبدل المشروع الحالي (صدّره أولاً إن أردت الاحتفاظ به).'))) return; project = { title: 'فيلم جديد', scenes: [newScene('المشهد ١', 'majlis', ['sami', 'layla'])] }; sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '✦ فيلم جديد'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 مكتبة القصص'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
+      h('button', { class: 'btn', onclick: () => { close(); runTour(); } }, '🧭 جولة تعريفية'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('تحميل القصة التجريبية «كنز الجد»؟ سيُستبدل المشروع الحالي.'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
 }
@@ -1008,4 +1010,12 @@ requestAnimationFrame(loop);
 if ('serviceWorker' in navigator && import.meta.env.PROD && location.protocol === 'https:' && !location.hostname.endsWith('claudeusercontent.com')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
+function runTour() {
+  startTour({ showPane: (pane, tab) => {
+    const mb = document.querySelector(`.mobile-nav [data-pane="${pane}"]`);
+    if (mb && getComputedStyle(document.querySelector('.mobile-nav')).display !== 'none') mb.click();
+    else if (tab) document.querySelector(`.tabs button[data-tab=${tab}]`)?.click();
+  } });
+}
+if (shouldTour() && !navigator.webdriver) setTimeout(runTour, 1200);
 window.__hakaya = { director, stage, play, pause, get project() { return project; } };
