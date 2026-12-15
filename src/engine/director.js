@@ -1,6 +1,7 @@
 // المخرج: يضع الممثلين في المشهد، يبني الخط الزمني للحوار، يختار اللقطات ويحرك الكاميرا.
 import * as THREE from 'three';
 import { isMotion, motionId, getMotion } from '../anim/motion.js';
+import { autoEmote } from './emotes.js';
 import { createActor, createActorFallback } from './actors.js';
 import { envAt } from '../audio/voice.js';
 
@@ -62,7 +63,7 @@ export class Director {
       p.root.position.copy(p.home); p.setYaw(p.homeYaw); p.root.visible = true;
       p.walk = null; p.action = null; p.speech = null; p.setEmotion('neutral'); p.lookTarget = null;
       p.setSeated(this.scene?.seated ? 1 : 0);
-      p.clearProps(); p.holdAt(-1, this.scene?.props?.[pid] || null);
+      p.clearEmotes(); p.clearProps(); p.holdAt(-1, this.scene?.props?.[pid] || null);
     }
   }
 
@@ -147,6 +148,10 @@ export class Director {
       p.setEmotion(e.line.emotion);
       const act = e.line.action;
       if (e.line.prop) p.holdAt(e.walkStart, e.line.prop);
+      if (this.emotesOn !== false) {
+        const em = !e.line.emote || e.line.emote === 'auto' ? autoEmote(e.line.emotion, act) : e.line.emote === 'none' ? null : e.line.emote;
+        if (em) p.emoteAt(e.start + 0.1, em, ['tears', 'blush', 'sweat', 'sleep', 'music'].includes(em) ? Math.max(2, e.end - e.start) : Math.min(2.4, Math.max(1.4, e.end - e.start)));
+      }
       if (act === 'give') {
         // التسليم في منتصف مدّ اليد: يختفي من يد المتكلم ويظهر في يد المستمع
         let toId = e.listener !== e.line.char ? e.listener : null;
@@ -198,6 +203,7 @@ export class Director {
       // أحياناً ينظر المتكلم للكاميرا في اللقطات القريبة جداً
       if (id === speakerId && cur && cur.shotType === 'extreme') target = camPos.clone();
       p.lookTarget = target || V3(p.root.position.x * 0.3, 1.3, 4);
+      p.filmTime = t;
       p.update(t + (this.idle || 0), Math.min(realDt, 0.05) || 1 / 60);
       if (this.onLine && cur !== this.lastCur) { this.lastCur = cur; this.onLine(cur); }
     }

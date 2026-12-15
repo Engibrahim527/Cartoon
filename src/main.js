@@ -26,6 +26,7 @@ import { MOODS, sceneSoundtrack, duckCurve, cardMusic } from './audio/music.js';
 import { STORIES, storyProject } from './data/stories.js';
 import { WEATHERS } from './engine/weather.js';
 import { PROPS } from './engine/props.js';
+import { EMOTES } from './engine/emotes.js';
 import { listMotions, ensureMotions, saveMotion, deleteMotion, renameMotion, isMotion, motionId, motionMeta, MOTION_PREFIX } from './anim/motion.js';
 import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
 
@@ -97,6 +98,7 @@ director.onLoadError = (def, err) => toast(`⚠ تعذّر تحميل «${def.na
 async function prepareTimeline({ generate = false } = {}) {
   await ensureSceneLoaded();
   const sc = scene();
+  director.emotesOn = project.emotes !== false;
   await ensureMotions(sc.lines.filter((l) => isMotion(l.action)).map((l) => motionId(l.action)));
   const media = [];
   for (const line of sc.lines) {
@@ -270,6 +272,7 @@ function renderScenes() {
     h('label', { class: 'field' }, 'مستوى الموسيقى', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sc.musicVol ?? 0.55, onchange: (e) => { sc.musicVol = +e.target.value; persist(); } })),
     h('div', { class: 'row-gap', style: 'flex-wrap:wrap' },
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!sc.seated, onchange: (e) => { sc.seated = e.target.checked; persist(); timelineDirty = true; prepareTimeline().then(() => director.seek(director.time)); } }), ' الشخصيات جالسة'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: project.emotes !== false, onchange: (e) => { project.emotes = e.target.checked; persist(); timelineDirty = true; } }), ' رموز كرتونية (❗💢💧)'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.ambience !== false, onchange: (e) => { sc.ambience = e.target.checked; persist(); timelineDirty = true; } }), ' أصوات المكان'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: sc.sfx !== false, onchange: (e) => { sc.sfx = e.target.checked; persist(); timelineDirty = true; } }), ' مؤثرات الحركات')),
     h('div', { class: 'section-title' }, 'طاقم المشهد'),
@@ -417,6 +420,7 @@ function renderLines() {
           select(castChars(), line.char, change('char'), { title: 'الشخصية' }),
           select(EMOTIONS, line.emotion, change('emotion'), { title: 'الانفعال' }),
           select(actionList(), line.action, change('action'), { title: 'الحركة' }),
+          select(EMOTES, line.emote || 'auto', (v) => { if (v === 'auto') delete line.emote; else line.emote = v; persist(); timelineDirty = true; }, { title: 'رمز كرتوني فوق الرأس' }),
           select([{ id: '', label: '🤲 يحمل: كما هو' }, ...PROPS.map((p) => ({ id: p.id, label: p.id === 'none' ? '🤲 يترك ما في يده' : p.label }))], line.prop || '', (v) => { if (v) line.prop = v; else delete line.prop; persist(); timelineDirty = true; }, { title: 'ما تحمله الشخصية من هذا السطر فصاعداً' }),
           select(line.cam?.from ? [...SHOTS, { id: 'custom', label: '📷 زاوية مخصّصة' }] : SHOTS, line.shot, change('shot'), { title: 'اللقطة' })),
         h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),

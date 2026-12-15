@@ -1,6 +1,7 @@
 // "الممثل": يحرّك الشخصية — تنفّس، رمش، نظر، انفعالات، حركات، مشي، وحركة الشفاه.
 import * as THREE from 'three';
 import { makeProp } from './props.js';
+import { Emote } from './emotes.js';
 import { isMotion, motionId, getMotion, sampleQuat, sampleVec, clipTime } from '../anim/motion.js';
 
 const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -104,6 +105,23 @@ export class Performer {
   }
 
   // ---- الجلوس: وضعية مستمرة تتغير بأحداث sit/stand ----
+  // ---- الرموز الكرتونية فوق الرأس ----
+  clearEmotes() { this.emoteEvents = []; }
+  emoteAt(t, kind, dur) { if (kind) (this.emoteEvents ||= []).push({ t, kind, dur }); }
+  headRadius() { return this.rig.hs * this.rig.scale; }
+  updateEmote(t) {
+    let ev = null;
+    for (const e of this.emoteEvents || []) if (t >= e.t && t < e.t + e.dur) ev = e;
+    if (!ev) { if (this.emoteObj) this.emoteObj.group.visible = false; return; }
+    if (!this.emoteObj || this.emoteObj.kind !== ev.kind) {
+      this.emoteObj?.dispose();
+      this.emoteObj = new Emote(ev.kind); this.root.add(this.emoteObj.group);
+    }
+    const ws = this.root.getWorldScale(MV).x || 1;
+    const c = this.root.worldToLocal(this.headWorld(PV)), r = this.headRadius() / ws;
+    this.emoteObj.update(t - ev.t, ev.dur, { x: c.x, y: c.y + r * 0.6, z: c.z, size: r * 2, fx: c.x, fy: c.y - r * 0.15, fz: c.z + r * 0.95 });
+  }
+
   // ---- الأشياء المحمولة: سلسلة أحداث زمنية تُعاد بناؤها عند التقديم والتأخير ----
   clearProps() { this.propEvents = []; }
   holdAt(t, id) { (this.propEvents ||= []).push({ t, id: id && id !== 'none' ? id : null }); this.propEvents.sort((a, b) => a.t - b.t); }
@@ -264,7 +282,7 @@ export class Performer {
       if (S > 0) { const f = S * (1 - kk); tgt.ux -= 0.45 * f; tgt.lx -= 0.55 * f; tgt.uz -= 0.04 * f; }
       tgt.uz += P.breath * 0.02;
       // يحمل شيئاً: اليد غير الرئيسية تمسكه أمام الجسم ما لم تكن الحركة باليدين
-      if (!isMain && this.propAt(t) && !(gestureId && TWO_HANDED.has(gestureId)) && !(act === 'show' || act === 'give' || act === 'drink')) {
+      if (!isMain && this.propAt(this.filmTime ?? t) && !(gestureId && TWO_HANDED.has(gestureId)) && !(act === 'show' || act === 'give' || act === 'drink')) {
         const f = 1 - (walking ? 0.3 : 0);
         for (const key in HOLD) tgt[key] = lerp(tgt[key], HOLD[key], f);
       }
@@ -322,7 +340,10 @@ export class Performer {
     this.mouth.round = damp(this.mouth.round, mo.round, 18, dt);
     P.mouth = this.mouth;
     this.applyPose(P, t, dt);
-    this.updateProp(t);
+    // الأشياء والرموز تتبع زمن الفيلم لا زمن التنفّس أثناء الإيقاف
+    const ft = this.filmTime ?? t;
+    this.updateProp(ft);
+    this.updateEmote(ft);
   }
 
   // ---- تطبيق مقطع الحركة على الهيكل المبني بالكود ----

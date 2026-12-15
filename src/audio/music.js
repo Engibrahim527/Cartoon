@@ -1,5 +1,7 @@
 // موسيقى تصويرية ومؤثرات صوتية تُولَّد بالكامل بالكود (بدون ملفات خارجية ولا حقوق نشر):
 // مقامات عربية بأرباع الصوت، عود وقانون وناي وإيقاع دربكة، أجواء لكل ديكور، ومؤثرات للحركات.
+import { autoEmote } from '../engine/emotes.js';
+
 export const MOODS = [
   { id: 'auto', label: 'تلقائي حسب المشهد' },
   { id: 'none', label: 'بدون موسيقى' },
@@ -325,6 +327,14 @@ function weatherAmb(L, R, w, dur) {
 function effects(L, R, timeline) {
   for (const e of timeline) {
     const act = e.line.action;
+    const em = !e.line.emote || e.line.emote === 'auto' ? autoEmote(e.line.emotion, act) : e.line.emote;
+    const t0 = e.start + 0.1;
+    if (em === 'exclaim') { addChirp(L, R, t0, 600, 1500, 0.12, 0.1, 0); addChirp(L, R, t0 + 0.1, 1500, 1400, 0.1, 0.06, 0); }
+    else if (em === 'question') { addChirp(L, R, t0, 500, 900, 0.15, 0.07, 0); addChirp(L, R, t0 + 0.16, 900, 700, 0.18, 0.06, 0); }
+    else if (em === 'anger') { for (let k = 0; k < 3; k++) addDrum(L, R, t0 + k * 0.09, 'T', 0.12); }
+    else if (em === 'sparkle') { for (let k = 0; k < 4; k++) addChirp(L, R, t0 + k * 0.07, 2400 + k * 300, 2600 + k * 300, 0.12, 0.035, k % 2 ? 0.4 : -0.4); }
+    else if (em === 'idea') { addChirp(L, R, t0, 1046, 1046, 0.18, 0.06, 0); addChirp(L, R, t0 + 0.12, 1568, 1568, 0.3, 0.06, 0); }
+    else if (em === 'sweat') addChirp(L, R, t0, 1200, 500, 0.2, 0.05, 0);
     const pan = 0;
     if (act === 'walk_in' || act === 'walk_out') {
       const t0 = act === 'walk_in' ? e.walkStart : Math.max(e.start + 0.8, e.end - 0.2);

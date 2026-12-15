@@ -9,6 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildSet } from './sets.js';
 import { Weather } from './weather.js';
+import { OVERLAY_LAYER } from './emotes.js';
 
 const GradeShader = {
   uniforms: {
@@ -152,5 +153,13 @@ export class Stage {
       this.bokeh.uniforms.aperture.value = THREE.MathUtils.clamp(0.012 / focusDist, 0.0008, 0.008);
     }
     this.composer.render();
+    // الطبقة العلوية: الرموز الكرتونية تُرسم حادّة فوق الصورة النهائية
+    const r = this.renderer, cam = this.camera;
+    const ac = r.autoClear, su = r.shadowMap.autoUpdate, tm = r.toneMapping;
+    r.autoClear = false; r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping;
+    cam.layers.set(OVERLAY_LAYER);
+    r.setRenderTarget(null); r.clearDepth(); r.render(this.scene, cam);
+    cam.layers.set(0);
+    r.autoClear = ac; r.shadowMap.autoUpdate = su; r.toneMapping = tm;
   }
 }

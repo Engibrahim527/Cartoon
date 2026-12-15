@@ -219,6 +219,7 @@ class ModelPerformer extends Performer {
     if (this.vrm?.lookAt) { this.vrm.lookAt.target = this.lookObj; this.vrm.lookAt.autoUpdate = true; }
   }
 
+  headRadius() { return Math.max(0.07, this.rig.headOffset * this.inner.scale.y); }
   headWorld(out = new THREE.Vector3()) { return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, this.rig.headOffset * this.inner.scale.y, 0)); }
   legJoints() { const l = this.b.legs[0]; return [l.up, l.low, l.foot || l.low]; }
 
