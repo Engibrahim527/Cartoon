@@ -9,6 +9,7 @@ const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const INTRO = 2.2; // لقطة تأسيسية في بداية المشهد
 
+export const CRASH_T = 0.35;
 export class Director {
   constructor(stage) {
     this.stage = stage;
@@ -111,6 +112,7 @@ export class Director {
         const len = e.end - e.start;
         if (i === 0) shot = 'medium';
         else if (L.action === 'walk_in' || L.action === 'walk_out' || L.action === 'approach' || L.action === 'step_back' || L.action === 'jump' || L.action === 'cheer' || L.action === 'bow') shot = 'wide';
+        else if (L.emotion === 'surprised' && i % 2 === 0) shot = 'crash';
         else if (strong && len > 3.5) shot = 'dolly';
         else if (strong) shot = 'close';
         else if (i % 5 === 4) shot = this.performers.size > 2 ? 'wide' : 'two';
@@ -254,6 +256,13 @@ export class Director {
     const out = (dist, h, tgtY = 0, fov = 32, dir = toAudience) => ({ pos: eye.clone().add(dir.clone().multiplyScalar(dist)).add(V3(0, h, 0)), target: eye.clone().add(V3(0, tgtY, 0)), fov });
     switch (type) {
       case 'extreme': return out(0.55 * scale + 0.1, 0.0, 0, 28);
+      case 'crash': {
+        // تقريب صادم كرتوني: لقطة متوسطة ثم اندفاع سريع نحو الوجه
+        const lt = k * Math.max(0.5, e.end - e.start);
+        const q = smooth(Math.min(1, Math.max(0, (lt - CRASH_T + 0.16) / 0.16)));
+        const d = THREE.MathUtils.lerp(2.1 * scale + 0.3, 0.9 * scale + 0.18, q);
+        return out(d, THREE.MathUtils.lerp(0.06, 0.0, q), THREE.MathUtils.lerp(-0.28 * scale, 0, q), THREE.MathUtils.lerp(34, 29, q));
+      }
       case 'close': return out(0.95 * scale + 0.15, 0.03, -0.05, 30);
       case 'medium': return out(1.9 * scale + 0.3, 0.05, -0.25 * scale, 33);
       case 'low': { const p = out(1.7 * scale + 0.3, -0.75 * scale, -0.05, 34); return p; }
@@ -309,13 +318,17 @@ export class Director {
     const cut = cur !== this.camShot;
     this.camShot = cur;
     const s = this.camState;
-    if (cut || this.forceCut || cur?.shotType === 'custom') { s.pos.copy(pose.pos); s.target.copy(pose.target); s.fov = pose.fov; this.forceCut = false; }
+    if (cut || this.forceCut || cur?.shotType === 'custom' || cur?.shotType === 'crash') { s.pos.copy(pose.pos); s.target.copy(pose.target); s.fov = pose.fov; this.forceCut = false; }
     else {
       const a = 0.08;
       s.pos.lerp(pose.pos, a); s.target.lerp(pose.target, a); s.fov += (pose.fov - s.fov) * a;
     }
-    // اهتزاز يدوي خفيف
-    const hx = Math.sin(t * 0.9) * 0.006 + Math.sin(t * 2.3) * 0.003, hy = Math.sin(t * 1.1 + 1) * 0.005;
+    // اهتزاز يدوي خفيف + ارتجاف عند الصدمة الكرتونية
+    let hx = Math.sin(t * 0.9) * 0.006 + Math.sin(t * 2.3) * 0.003, hy = Math.sin(t * 1.1 + 1) * 0.005;
+    if (cur && cur.shotType === 'crash' && !this.freeCam) {
+      const lt = t - cur.start - CRASH_T;
+      if (lt > 0 && lt < 0.6) { const a = 0.035 * (1 - lt / 0.6) ** 2; hx += Math.sin(lt * 71) * a; hy += Math.sin(lt * 53 + 1.3) * a; }
+    }
     cam.position.copy(s.pos).add(V3(hx, hy, 0));
     let fov = s.fov;
     if (cam.aspect < 1.3) {

@@ -49,6 +49,7 @@ export const SHOTS = [
   { id: 'medium', label: 'لقطة متوسطة' },
   { id: 'close', label: 'لقطة قريبة' },
   { id: 'extreme', label: 'قريبة جداً' },
+  { id: 'crash', label: 'تقريب صادم (كرتوني)' },
   { id: 'ots', label: 'من فوق الكتف' },
   { id: 'two', label: 'لقطة ثنائية' },
   { id: 'low', label: 'زاوية منخفضة (هيبة)' },

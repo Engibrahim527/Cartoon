@@ -335,6 +335,7 @@ function effects(L, R, timeline) {
     else if (em === 'sparkle') { for (let k = 0; k < 4; k++) addChirp(L, R, t0 + k * 0.07, 2400 + k * 300, 2600 + k * 300, 0.12, 0.035, k % 2 ? 0.4 : -0.4); }
     else if (em === 'idea') { addChirp(L, R, t0, 1046, 1046, 0.18, 0.06, 0); addChirp(L, R, t0 + 0.12, 1568, 1568, 0.3, 0.06, 0); }
     else if (em === 'sweat') addChirp(L, R, t0, 1200, 500, 0.2, 0.05, 0);
+    if (e.shotType === 'crash') { addNoise(L, R, e.start + 0.12, 0.26, 0.22, { lp: 0.35, lfo: 2, lfoDepth: 0.6 }); addChirp(L, R, e.start + 0.18, 300, 1400, 0.18, 0.07, 0); addDrum(L, R, e.start + 0.35, 'D', 0.2); }
     const pan = 0;
     if (act === 'approach' || act === 'step_back' || act === 'come_forward') {
       for (let t = e.start + 0.15; t < e.start + 1.4; t += 0.42) addDrum(L, R, t, 'k', 0.16);
