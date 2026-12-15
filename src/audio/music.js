@@ -336,7 +336,9 @@ function effects(L, R, timeline) {
     else if (em === 'idea') { addChirp(L, R, t0, 1046, 1046, 0.18, 0.06, 0); addChirp(L, R, t0 + 0.12, 1568, 1568, 0.3, 0.06, 0); }
     else if (em === 'sweat') addChirp(L, R, t0, 1200, 500, 0.2, 0.05, 0);
     const pan = 0;
-    if (act === 'walk_in' || act === 'walk_out') {
+    if (act === 'approach' || act === 'step_back' || act === 'come_forward') {
+      for (let t = e.start + 0.15; t < e.start + 1.4; t += 0.42) addDrum(L, R, t, 'k', 0.16);
+    } else if (act === 'walk_in' || act === 'walk_out') {
       const t0 = act === 'walk_in' ? e.walkStart : Math.max(e.start + 0.8, e.end - 0.2);
       const d = act === 'walk_in' ? 1.8 : 2.4;
       for (let t = t0 + 0.2; t < t0 + d - 0.1; t += 0.42) addDrum(L, R, t, 'k', 0.18);

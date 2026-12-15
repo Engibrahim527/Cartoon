@@ -169,8 +169,8 @@ export class Performer {
   playAction(id, start, dur = 2.5) { this.action = id && id !== 'none' ? { id, start, dur } : null; }
   speak(track, start, dur, amp) { this.speech = { track, start, dur, amp }; }
   stopSpeaking() { this.speech = null; }
-  walkTo(to, start, dur, faceYaw) {
-    this.walk = { from: this.root.position.clone(), to: to.clone(), start, dur, faceYaw };
+  walkTo(to, start, dur, faceYaw, from) {
+    this.walk = { from: (from || this.root.position).clone(), to: to.clone(), start, dur, faceYaw };
   }
   setYaw(y) { this.baseYaw = y; this.root.rotation.y = y; }
   headWorld(out = new THREE.Vector3()) { return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, this.rig.hs * 1.0 * this.rig.scale, 0)); }

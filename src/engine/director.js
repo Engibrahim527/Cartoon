@@ -63,6 +63,7 @@ export class Director {
       p.root.position.copy(p.home); p.setYaw(p.homeYaw); p.root.visible = true;
       p.walk = null; p.action = null; p.speech = null; p.setEmotion('neutral'); p.lookTarget = null;
       p.setSeated(this.scene?.seated ? 1 : 0);
+      p.planPos = p.home.clone();
       p.clearEmotes(); p.clearProps(); p.holdAt(-1, this.scene?.props?.[pid] || null);
     }
   }
@@ -108,7 +109,7 @@ export class Director {
         const strong = ['angry', 'surprised', 'scared', 'sad'].includes(L.emotion);
         const len = e.end - e.start;
         if (i === 0) shot = 'medium';
-        else if (L.action === 'walk_in' || L.action === 'walk_out' || L.action === 'jump' || L.action === 'cheer' || L.action === 'bow') shot = 'wide';
+        else if (L.action === 'walk_in' || L.action === 'walk_out' || L.action === 'approach' || L.action === 'step_back' || L.action === 'jump' || L.action === 'cheer' || L.action === 'bow') shot = 'wide';
         else if (strong && len > 3.5) shot = 'dolly';
         else if (strong) shot = 'close';
         else if (i % 5 === 4) shot = this.performers.size > 2 ? 'wide' : 'two';
@@ -159,7 +160,26 @@ export class Director {
         const to = toId && this.performers.get(toId), id = p.propAt(e.start + 0.5);
         if (to && id) { p.holdAt(e.start + 1.0, null); to.holdAt(e.start + 1.0, id); to.playAction('show', e.start + 0.9, 1.6); }
       }
-      if (act === 'walk_in') {
+      if (act === 'approach' || act === 'step_back' || act === 'come_forward') {
+        // تنقّل على المسرح نحو المحاور أو بعيداً عنه أو نحو الكاميرا
+        let toId = e.listener !== e.line.char ? e.listener : null;
+        const other = toId && this.performers.get(toId);
+        const from = p.planPos.clone();
+        let target;
+        if (act === 'come_forward') target = from.clone().add(V3(-from.x * 0.25, 0, 0.9));
+        else if (other) {
+          const op = other.planPos || other.home, d = V3(from.x - op.x, 0, from.z - op.z);
+          const len = Math.max(0.01, d.length()); d.multiplyScalar(1 / len);
+          target = act === 'approach' ? op.clone().addScaledVector(d, Math.min(len, 0.85)) : from.clone().addScaledVector(d, 0.9);
+        } else target = from.clone().add(V3(0, 0, act === 'approach' ? 0.6 : -0.6));
+        target.x = THREE.MathUtils.clamp(target.x, -3.2, 3.2); target.z = THREE.MathUtils.clamp(target.z, -1.5, 2.2);
+        const look = other ? (other.planPos || other.home) : V3(target.x * 0.3, 0, 4);
+        const yaw = Math.atan2(look.x - target.x, look.z - target.z) * (act === 'come_forward' ? 0.3 : 0.75);
+        const dur = THREE.MathUtils.clamp(from.distanceTo(target) / 0.9, 0.8, 2.2);
+        if (p.sitValue(e.start) > 0) p.sitAt(e.start - 0.8, 0);
+        p.walkTo(target, e.start, dur, yaw, from);
+        p.planPos = target;
+      } else if (act === 'walk_in') {
         const side = p.home.x >= 0 ? 1 : -1;
         p.root.position.set(p.home.x + side * 4.5, 0, p.home.z + 0.6);
         p.walkTo(p.home, e.walkStart, 1.8, p.homeYaw);
@@ -169,7 +189,8 @@ export class Director {
         const side = p.home.x >= 0 ? 1 : -1;
         const end = Math.max(e.start + 0.8, e.end - 0.2);
         if (p.sitValue(end) > 0) p.sitAt(end - 1, 0);
-        p.walkTo(V3(p.home.x + side * 6, 0, p.home.z + 0.4), end, 2.4);
+        p.walkTo(V3(p.home.x + side * 6, 0, p.home.z + 0.4), end, 2.4, undefined, p.planPos);
+        p.planPos = V3(p.home.x + side * 6, 0, p.home.z + 0.4);
       } else if (act !== 'none') {
         let dur = Math.max(1.6, Math.min(e.end - e.start + 0.3, act === 'nod' || act === 'shake' || act === 'jump' ? 1.6 : 6));
         if (isMotion(act)) { const c = getMotion(motionId(act)); if (c) dur = c.loop ? Math.max(1.5, e.end - e.start + 0.3) : Math.max(1, c.dur); }
