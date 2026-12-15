@@ -37,7 +37,7 @@ export const LIGHTING = {
   default: { sun: 1, lamp: 1, exposure: 1, bloom: 0, grade: [1, 1, 1], env: 1 },
   morning: { sun: 0.95, lamp: 0.6, exposure: 0.97, bloom: -0.1, grade: [0.97, 1.0, 1.06], env: 1.0, tint: [0.85, 0.92, 1.0], tintAmt: 0.35 },
   noon: { sun: 1.08, lamp: 0.5, exposure: 1.0, bloom: -0.2, grade: [1.03, 1.02, 0.96], env: 1.1, tint: [1, 0.98, 0.94], tintAmt: 0.3 },
-  golden: { sun: 0.95, lamp: 1.0, exposure: 1.0, bloom: 0.25, grade: [1.12, 0.98, 0.82], env: 0.9, tint: [1.0, 0.62, 0.3], tintAmt: 0.6 },
+  golden: { sun: 0.95, lamp: 1.0, exposure: 0.95, bloom: 0.1, grade: [1.12, 0.98, 0.82], env: 0.9, tint: [1.0, 0.62, 0.3], tintAmt: 0.6 },
   night: { sun: 0.28, lamp: 1.35, exposure: 0.85, bloom: 0.35, grade: [0.78, 0.86, 1.12], env: 0.35, tint: [0.45, 0.55, 1.0], tintAmt: 0.7 },
   dramatic: { sun: 0.55, lamp: 1.6, exposure: 0.95, bloom: 0.2, grade: [1.08, 0.94, 0.9], env: 0.45, tint: [1, 0.8, 0.7], tintAmt: 0.3 },
 };
@@ -63,7 +63,7 @@ export class Stage {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bokeh = new BokehPass(this.scene, this.camera, { focus: 3, aperture: 0.0025, maxblur: 0.008 });
     this.composer.addPass(this.bokeh);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.4, 0.4, 0.97);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.4, 0.4, 1.5);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);

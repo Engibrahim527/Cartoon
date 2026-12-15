@@ -2,11 +2,12 @@
 // كل سطر بالصيغة: الشخصية|الانفعال|الحركة|اللقطة|النص
 import { toProject } from '../ai/storyWriter.js';
 
-const S = (name, set, music, lines) => ({
-  name, set, music,
-  lines: lines.trim().split('\n').map((r) => { const [char, emotion, action, shot, text] = r.trim().split('|'); return { char, emotion, action, shot, text }; }),
+// الحقل السادس اختياري: الشيء الذي تحمله الشخصية (prop)
+const S = (name, set, music, lines, opts = {}) => ({
+  name, set, music, ...opts,
+  lines: lines.trim().split('\n').map((r) => { const [char, emotion, action, shot, text, prop] = r.trim().split('|'); return { char, emotion, action, shot, text, ...(prop ? { prop } : {}) }; }),
 });
-const cast = (s) => ({ ...s, cast: [...new Set(s.lines.map((l) => l.char))] });
+const cast = (s) => ({ ...s, cast: [...new Set(s.lines.map((l) => l.char))].filter((id) => id !== 'narrator') });
 
 export const STORIES = [
   {
@@ -96,6 +97,51 @@ export const STORIES = [
     ],
   },
 ];
+
+STORIES.push(
+  {
+    id: 'storm', icon: '⛈', title: 'فانوس العاصفة', audience: 'العائلة كلها',
+    logline: 'عاصفة تقطع الكهرباء عن الحارة، وفانوس الجدة القديم يجمع الجيران حول قصة لم تُروَ.',
+    scenes: [
+      S('المشهد ١: انقطاع الكهرباء', 'livingroom', 'mystery', `
+        narrator|neutral|none|wide|في ليلة عاصفة من ليالي الشتاء، كان البيت دافئاً... حتى انطفأ كل شيء.
+        zaid|scared|none|close|ماما! انقطعت الكهرباء! لا أرى شيئاً!
+        mariam|neutral|talk|auto|لا تخف يا زيد، إنها العاصفة فقط. ابقَ مكانك.
+        jana|surprised|point|auto|انظروا! الجدّة تحمل شيئاً يلمع!|
+        um_salem|happy|show|medium|هذا فانوس جدّكم. أضاء لنا ليالي كثيرة قبل أن تأتي الكهرباء.|lantern
+        zaid|thinking|approach|auto|هل له قصة يا جدّتي؟
+        um_salem|proud|nod|close|كل ضوء له قصة يا حبيبي. اجلسوا، سأحكيها لكم.|lantern`, { weather: 'storm', lighting: 'night' }),
+      S('المشهد ٢: الحكاية', 'majlis', 'warm', `
+        narrator|neutral|none|wide|وجلس الجميع حول الفانوس، والمطر يطرق النوافذ.
+        um_salem|neutral|talk|auto|في شتاء بعيد، ضاع جدّكم في الصحراء، ولم يكن معه إلا هذا الفانوس.|lantern
+        jana|scared|none|close|وكيف وجد طريقه؟
+        um_salem|happy|give|auto|أشعلتُه على سطح البيت كل ليلة، حتى رآه من بعيد وعاد إلينا.|lantern
+        zaid|shy|show|close|فانوس صغير أعاد جدّي إلى البيت؟|lantern
+        mariam|happy|nod|two|أحياناً يكفي ضوء صغير لنهتدي، إذا لم نتوقف عن إشعاله.
+        zaid|laugh|cheer|low|عادت الكهرباء! لكني سأحتفظ بالفانوس قريباً مني دائماً!`, { seated: true, weather: 'none', lighting: 'night' }),
+    ],
+  },
+  {
+    id: 'eid', icon: '🎉', title: 'مفاجأة العيد', audience: 'أطفال وعائلة',
+    logline: 'سامي وليلى يخططان لمفاجأة لجدّهما في العيد، لكن الهدية تضيع قبل الحفلة بدقائق!',
+    scenes: [
+      S('المشهد ١: الخطة السرّية', 'garden', 'comic', `
+        narrator|neutral|none|wide|صباح العيد، والحديقة مزيّنة بالألوان...
+        sami|happy|show|medium|اشتريت هدية جدّي! ساعة ذهبية مثل التي يحبها.|gift
+        layla|surprised|none|close|رائع! لكن أين سنخبّئها حتى المساء؟
+        sami|thinking|think|auto|سأتركها هنا تحت المقعد. لن يراها أحد.|none
+        layla|neutral|step_back|auto|أتمنى ذلك... جدّي يرى كل شيء!`, { weather: 'leaves', lighting: 'morning' }),
+      S('المشهد ٢: أين الهدية؟', 'garden', 'mystery', `
+        sami|scared|none|close|الهدية اختفت! بحثت تحت المقعد ثلاث مرات!
+        layla|angry|hips|auto|قلت لك إنه مكان سيئ للإخفاء!
+        abu_salem|laugh|walk_in|wide|هل تبحثان عن هذه يا أحفادي؟|gift
+        sami|surprised|facepalm|close|جدّي! وجدتَها؟!
+        abu_salem|happy|give|medium|وجدتُها، ولم أفتحها. المفاجأة الحقيقية أنكما فكّرتما فيّ.|gift
+        layla|shy|heart|close|كل عام وأنت بخير يا أحلى جدّ!
+        abu_salem|proud|cheer|low|وكل عام وأنتما فرحة هذا البيت! عيدكم مبارك!`, { weather: 'confetti', lighting: 'golden' }),
+    ],
+  },
+);
 
 export function storyProject(id, characters) {
   const st = STORIES.find((s) => s.id === id);
