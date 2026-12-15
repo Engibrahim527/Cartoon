@@ -108,7 +108,7 @@ export class Director {
 
   // اختيار تلقائي للقطات بأسلوب سينمائي: تأسيسية ← متوسطة ← لقطات عكسية من فوق الكتف ← قريبة للانفعالات القوية
   planShots() {
-    let prevSpeaker = null;
+    let prevSpeaker = null, reacts = 0;
     this.timeline.forEach((e, i) => {
       const L = e.line;
       const listener = this.pickListener(L.char, prevSpeaker);
@@ -128,7 +128,14 @@ export class Director {
         else if (prevSpeaker && prevSpeaker !== L.char && listener) shot = i % 2 ? 'ots' : 'close';
         else shot = len > 5 ? 'orbit' : 'medium';
       }
+      if (shot === 'reaction' && (!listener || L.char === 'narrator')) shot = 'medium';
       e.shotType = shot;
+      // لقطة ردّ فعل: في الأسطر الطويلة يقطع المونتاج لوجه المستمع لحظات ثم يعود للمتكلم
+      e.reaction = null;
+      const len = e.end - e.start;
+      if (L.shot === 'auto' && listener && L.char !== 'narrator' && len > 4.2 && !['wide', 'crash', 'two'].includes(shot) && (reacts++ % 2 === 0)) {
+        e.reaction = [0.5, Math.min(0.82, 0.5 + 1.7 / len)];
+      }
       prevSpeaker = L.char;
     });
   }
@@ -161,6 +168,12 @@ export class Director {
       p.setEmotion(e.line.emotion);
       const act = e.line.action;
       if (e.line.prop) p.holdAt(e.walkStart, e.line.prop);
+      // المستمع يومئ أثناء لقطة ردّ الفعل
+      const lp = e.listener && this.performers.get(e.listener);
+      if (lp && (e.reaction || e.shotType === 'reaction')) {
+        const k0 = e.reaction ? e.reaction[0] : 0.25;
+        lp.playAction(e.line.emotion === 'angry' ? 'shake' : 'nod', e.start + (e.end - e.start) * k0 + 0.25, 1.4);
+      }
       if (this.emotesOn !== false) {
         const em = !e.line.emote || e.line.emote === 'auto' ? autoEmote(e.line.emotion, act) : e.line.emote === 'none' ? null : e.line.emote;
         if (em) p.emoteAt(e.start + 0.1, em, ['tears', 'blush', 'sweat', 'sleep', 'music'].includes(em) ? Math.max(2, e.end - e.start) : Math.min(2.4, Math.max(1.4, e.end - e.start)));
@@ -307,10 +320,16 @@ export class Director {
     return { pos: V3(cx, maxH * 0.75 + 0.25, dist), target: V3(cx, maxH * 0.55, 0), fov: 35 };
   }
 
+  // وجه المستمع وهو يتلقّى الكلام: قريبة أو من فوق كتف المتكلم
+  reactionPose(e, k) {
+    const fake = { line: { char: e.listener }, listener: e.line.char, start: e.start, end: e.end };
+    return this.shotPose(e.index % 3 === 2 ? 'ots' : 'close', fake, k);
+  }
+
   updateCamera(t, cur) {
     const cam = this.stage.camera;
     if (this.manualCamera) { const sp = cur && this.performers.get(cur.line.char); this.camState.focus = sp ? sp.headWorld().distanceTo(cam.position) : 4; this.camShot = null; return; }
-    let pose, focusTarget;
+    let pose, focusTarget, shotKey = cur;
     if (this.freeCam) {
       pose = this.freeCam;
     } else if (!cur || t < INTRO) {
@@ -320,12 +339,19 @@ export class Director {
       pose = { pos: w.pos.clone().add(V3(1.2 * (1 - k), 0.8 * (1 - k), 2.5 * (1 - k))), target: w.target, fov: w.fov };
     } else {
       const k = Math.min(1, (t - cur.start) / Math.max(0.5, cur.end - cur.start));
-      pose = this.shotPose(cur.shotType, cur, k);
-      focusTarget = this.performers.get(cur.line.char)?.headWorld();
+      const r = cur.reaction;
+      if (cur.listener && (cur.shotType === 'reaction' || (r && k >= r[0] && k < r[1]))) {
+        pose = this.reactionPose(cur, k);
+        focusTarget = this.performers.get(cur.listener)?.headWorld();
+        shotKey = cur._rk || (cur._rk = {});
+      } else {
+        pose = this.shotPose(cur.shotType, cur, k);
+        focusTarget = this.performers.get(cur.line.char)?.headWorld();
+      }
     }
     // قطع حاد عند تغيّر اللقطة (أسلوب المونتاج السينمائي) مع حركة ناعمة داخل اللقطة
-    const cut = cur !== this.camShot;
-    this.camShot = cur;
+    const cut = shotKey !== this.camShot;
+    this.camShot = shotKey;
     const s = this.camState;
     if (cut || this.forceCut || cur?.shotType === 'custom' || cur?.shotType === 'crash') { s.pos.copy(pose.pos); s.target.copy(pose.target); s.fov = pose.fov; this.forceCut = false; }
     else {

@@ -51,6 +51,7 @@ export const SHOTS = [
   { id: 'extreme', label: 'قريبة جداً' },
   { id: 'crash', label: 'تقريب صادم (كرتوني)' },
   { id: 'ots', label: 'من فوق الكتف' },
+  { id: 'reaction', label: 'ردّ فعل المستمع' },
   { id: 'two', label: 'لقطة ثنائية' },
   { id: 'low', label: 'زاوية منخفضة (هيبة)' },
   { id: 'high', label: 'زاوية مرتفعة' },
