@@ -274,13 +274,27 @@ function updateOverlay() {
     sub.dataset.v = text; sub.textContent = '';
     const narr = cur?.line.char === 'narrator';
     sub.classList.toggle('narr', !!narr);
-    if (text) narr ? sub.append(text) : sub.append(h('span', { class: 'who' }, who + ':'), text);
+    // كل كلمة في عنصر مستقل لتلوينها تدريجياً مع النطق (ترجمة متدرّجة)
+    sub._words = [];
+    if (text) {
+      if (!narr) sub.append(h('span', { class: 'who' }, who + ':'), ' ');
+      let acc = 0;
+      for (const part of text.split(/(\s+)/)) {
+        if (!part) continue;
+        if (/^\s+$/.test(part)) { sub.append(part); acc += part.length; continue; }
+        const w = h('span', { class: 'w' }, part); acc += part.length; w._at = acc / text.length; sub._words.push(w); sub.append(w);
+      }
+    }
   }
+  const kar = settings.karaoke !== false && cur ? Math.max(0, Math.min(1, (t - cur.start) / Math.max(0.3, cur.end - cur.start))) : 1;
+  sub.classList.toggle('karaoke', settings.karaoke !== false);
+  for (const w of sub._words || []) { const on = w._at <= kar + 0.02 || w === sub._words[0] && kar > 0; if (w._on !== on) { w._on = on; w.classList.toggle('said', on); } }
   const titleOn = director.timeline.length && t < 2.0 && (director.playing || recorder);
   $('#sceneTitle').textContent = scene().name;
   $('#sceneTitle').classList.toggle('show', !!titleOn);
   if (recorder) {
     recorder.subtitle = text ? (cur.line.char === 'narrator' ? `« ${text} »` : `${who}: ${text}`) : null;
+    recorder.subProgress = settings.karaoke !== false && text ? (cur.line.char === 'narrator' ? 2 : who.length + 2 + kar * text.length) / recorder.subtitle.length : null;
     recorder.title = scene().name;
     recorder.titleAlpha = t < 2.0 ? Math.min(1, t / 0.5, (2.0 - t) / 0.5) : 0;
   }
@@ -817,6 +831,7 @@ function openSettings() {
     field('جودة العرض', select([{ id: 'high', label: 'سينمائية (عمق ميدان + ظلال)' }, { id: 'medium', label: 'متوسطة' }, { id: 'low', label: 'سريعة' }], s.quality, (v) => (s.quality = v))),
     field('شرائط السينما', select([{ id: 'on', label: 'مفعّلة' }, { id: 'off', label: 'معطّلة' }], s.cinemaBars ? 'on' : 'off', (v) => (s.cinemaBars = v === 'on'))),
     field('الترجمة على الشاشة', select([{ id: 'on', label: 'مفعّلة' }, { id: 'off', label: 'معطّلة' }], s.subtitles ? 'on' : 'off', (v) => (s.subtitles = v === 'on'))),
+    field('تلوين الكلمات مع النطق (ترجمة متدرّجة)', select([{ id: 'on', label: 'مفعّل: تضيء الكلمة حين تُنطق' }, { id: 'off', label: 'معطّل' }], s.karaoke !== false ? 'on' : 'off', (v) => (s.karaoke = v === 'on'))),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => {
       Object.assign(settings, s); saveJSON('hakaya.settings', settings);
       stage.setQuality(settings.quality); stage.cinemaBars = settings.cinemaBars;

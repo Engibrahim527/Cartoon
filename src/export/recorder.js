@@ -35,10 +35,21 @@ export class Recorder {
       const base = W / H < 1 ? 0.74 : 0.9; // في العمودي نرفع الترجمة فوق أزرار تيك توك ويوتيوب شورتس
       ctx.font = `700 ${fs}px Cairo, sans-serif`;
       const lines = wrap(ctx, this.subtitle, W * (W / H < 1 ? 0.86 : 0.8));
+      // الترجمة المتدرّجة: الجزء المنطوق بالذهبي، يتقدّم من اليمين إلى اليسار
+      const total = lines.reduce((a, l) => a + l.length + 1, 0);
+      let said = this.subProgress == null ? total : this.subProgress * total;
       lines.forEach((l, i) => {
         const y = H * base - (lines.length - 1 - i) * fs * 1.35;
         ctx.lineWidth = fs * 0.18; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineJoin = 'round';
         ctx.strokeText(l, W / 2, y); ctx.fillStyle = '#fff'; ctx.fillText(l, W / 2, y);
+        const n = Math.max(0, Math.min(l.length, Math.round(said)));
+        said -= l.length + 1;
+        if (this.subProgress != null && n > 0) {
+          const lw = ctx.measureText(l).width, right = W / 2 + lw / 2;
+          const sw = n >= l.length ? lw : ctx.measureText(l.slice(0, wordEnd(l, n))).width;
+          ctx.save(); ctx.beginPath(); ctx.rect(right - sw - 2, y - fs * 1.2, sw + 4, fs * 1.6); ctx.clip();
+          ctx.fillStyle = '#ffd76a'; ctx.fillText(l, W / 2, y); ctx.restore();
+        }
       });
       ctx.restore();
     }
@@ -51,6 +62,9 @@ export class Recorder {
     });
   }
 }
+
+// نهاية الكلمة التي يقع فيها الحرف n (نلوّن كلمات كاملة لا أنصاف كلمات)
+function wordEnd(l, n) { const k = l.indexOf(' ', n); return k < 0 ? l.length : k; }
 
 function wrap(ctx, text, max) {
   const words = text.split(/\s+/), lines = [];

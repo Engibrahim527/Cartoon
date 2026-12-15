@@ -242,3 +242,5 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 @media (max-width: 760px) { .poster-layout { grid-template-columns: 1fr; } .poster-preview { order: -1; } }
 .blocking-wrap { margin-bottom: 8px; }
 .blocking { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; border: 1px solid var(--line); touch-action: none; cursor: grab; display: block; margin-bottom: 4px; }
+#subtitle.karaoke .w { transition: color .18s; }
+#subtitle.karaoke .w.said { color: #ffd76a; }
