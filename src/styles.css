@@ -246,3 +246,16 @@ textarea.big { width: 100%; min-height: 300px; font-size: 16px; line-height: 1.9
 #subtitle.karaoke .w.said { color: #ffd76a; }
 .story-card.on { border-color: var(--gold2, #f3c56c); box-shadow: 0 0 0 2px rgba(243,197,108,.35); }
 .tpl-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+
+/* استوديو تسجيل الصوت */
+.rec-modal { display: flex; flex-direction: column; gap: 12px; }
+.rec-who { display: flex; align-items: center; gap: 10px; }
+.rec-who .av { width: 42px; height: 42px; }
+.rec-prompt { font-size: 1.35rem; line-height: 1.9; padding: 14px 16px; border-radius: 12px; background: #11152a; border: 1px solid #2b3150; color: #fff3cf; max-height: 30vh; overflow: auto; }
+.rec-meter { width: 100%; height: 70px; border-radius: 10px; background: #0d1020; }
+.rec-row { align-items: center; }
+.rec-timer { font: 600 1.4rem ui-monospace, monospace; direction: ltr; min-width: 4ch; }
+.rec-btn.on { background: #e5484d; border-color: #e5484d; animation: recpulse 1s infinite; }
+@keyframes recpulse { 50% { box-shadow: 0 0 0 8px rgba(229,72,77,.25); } }
+.rec-count { font-size: 2rem; font-weight: 800; color: #ffc94a; text-align: center; }
+.rec-modal audio { width: 100%; }

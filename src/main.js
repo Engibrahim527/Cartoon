@@ -604,7 +604,8 @@ function renderLines() {
         h('textarea', { dir: 'rtl', placeholder: 'اكتب الحوار هنا…', oninput: (e) => { line.text = e.target.value; persist(); timelineDirty = true; } }, line.text),
         h('div', { class: 'tools' },
           h('button', { title: 'معاينة هذا السطر', onclick: () => previewLine(i) }, '▶ معاينة'),
-          h('button', { title: 'إرفاق تسجيل صوتي خاص', onclick: () => fileIn.click() }, '🎤 تسجيلي'),
+          h('button', { title: 'سجّل صوتك لهذا السطر بالميكروفون', onclick: () => openRecorder(line) }, '🎙 سجّل'),
+          h('button', { title: 'إرفاق ملف تسجيل صوتي جاهز', onclick: () => fileIn.click() }, '📎 ملف'),
           line.audioKey ? h('button', { title: 'إزالة التسجيل', onclick: () => { delete line.audioKey; persist(); timelineDirty = true; renderLines(); } }, '✕ التسجيل') : null,
           h('button', { title: 'نقل للأعلى', disabled: i === 0, onclick: () => moveLine(i, -1) }, '▲'),
           h('button', { title: 'نقل للأسفل', disabled: i === sc.lines.length - 1, onclick: () => moveLine(i, 1) }, '▼'),
@@ -615,6 +616,74 @@ function renderLines() {
     ));
   });
   renderLineBadges();
+}
+// استوديو تسجيل الصوت: ملقّن بنص السطر، عدّ تنازلي، مقياس مستوى حيّ، استماع قبل الحفظ
+function openRecorder(line) {
+  pause();
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return toast('متصفحك لا يدعم التسجيل من الميكروفون — استخدم «📎 ملف»');
+  const c = charById(line.char);
+  let stream = null, rec = null, chunks = [], blob = null, raf = 0, ctx = null, t0 = 0, state = 'idle';
+  const meter = h('canvas', { class: 'rec-meter', width: 600, height: 70 });
+  const timer = h('div', { class: 'rec-timer' }, '0:00');
+  const status = h('div', { class: 'help' }, 'اضغط «⏺ ابدأ» ثم اقرأ النص بصوت الشخصية. سيبدأ التسجيل بعد عدّ ٣-٢-١.');
+  const audio = h('audio', { controls: true, class: 'hidden' });
+  const btnRec = h('button', { class: 'btn primary rec-btn' }, '⏺ ابدأ');
+  const btnSave = h('button', { class: 'btn primary', disabled: true }, '✔ استخدم هذا التسجيل');
+  const stopAll = () => { cancelAnimationFrame(raf); try { rec && rec.state !== 'inactive' && rec.stop(); } catch {} stream && stream.getTracks().forEach((t) => t.stop()); ctx && ctx.close().catch(() => {}); stream = null; ctx = null; };
+  const draw = (an) => {
+    const g = meter.getContext('2d'), d = new Uint8Array(an.fftSize);
+    const loop = () => {
+      an.getByteTimeDomainData(d);
+      let pk = 0; for (const v of d) pk = Math.max(pk, Math.abs(v - 128) / 128);
+      g.fillStyle = '#0d1020'; g.fillRect(0, 0, 600, 70);
+      g.strokeStyle = pk > 0.92 ? '#ff5d5d' : '#ffc94a'; g.lineWidth = 2; g.beginPath();
+      for (let i = 0; i < d.length; i += 4) { const x = (i / d.length) * 600, y = 35 + ((d[i] - 128) / 128) * 33; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+      g.fillStyle = pk > 0.92 ? '#ff5d5d' : '#4ade80'; g.fillRect(0, 64, 600 * Math.min(1, pk * 1.2), 6);
+      if (state === 'rec') { const s = (performance.now() - t0) / 1000; timer.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; if (s > 60) finish(); }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+  };
+  const finish = () => { if (state !== 'rec') return; state = 'done'; rec.stop(); btnRec.textContent = '⏺ أعد التسجيل'; btnRec.classList.remove('on'); };
+  const start = async () => {
+    if (state === 'rec') return finish();
+    if (state === 'count') return;
+    try { stream = stream || await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch { return toast('لم يُسمح باستخدام الميكروفون — اسمح به من إعدادات المتصفح'); }
+    if (!ctx) { ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); draw(an); }
+    state = 'count'; blob = null; btnSave.disabled = true; audio.classList.add('hidden');
+    for (const n of ['٣', '٢', '١']) { status.textContent = n + '…'; status.classList.add('rec-count'); await new Promise((r) => setTimeout(r, 700)); }
+    status.classList.remove('rec-count');
+    status.textContent = '🔴 يسجّل الآن — اضغط «⏹ إيقاف» عند الانتهاء';
+    chunks = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    rec.onstop = () => {
+      blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      audio.src = URL.createObjectURL(blob); audio.classList.remove('hidden');
+      btnSave.disabled = false;
+      status.textContent = 'استمع للتسجيل، ثم احفظه أو أعد المحاولة.';
+    };
+    rec.start(); t0 = performance.now(); state = 'rec';
+    btnRec.textContent = '⏹ إيقاف'; btnRec.classList.add('on');
+  };
+  btnRec.onclick = start;
+  btnSave.onclick = async () => {
+    if (!blob) return;
+    const key = 'upload:' + uid();
+    await idbSet(key, await blob.arrayBuffer());
+    line.audioKey = key; persist(); timelineDirty = true;
+    close(); renderLines(); toast('🎙 صار صوتك هو صوت هذا السطر');
+  };
+  const close = openModal(h('div', { class: 'rec-modal' },
+    h('h2', {}, '🎙 تسجيل صوت السطر'),
+    h('div', { class: 'rec-who' }, c ? (c.kind === 'narrator' ? h('div', { class: 'av narrator-av' }, '🎙') : avatarImg(c, 'av')) : null, h('b', {}, c?.name || 'الراوي'), h('span', { class: 'chip' }, (EMOTIONS.find((e) => e.id === line.emotion) || {}).label || '')),
+    h('div', { class: 'rec-prompt', dir: 'rtl' }, line.text || '(السطر فارغ — اكتب الحوار أولاً أو سجّل ما تشاء)'),
+    meter, h('div', { class: 'row-gap rec-row' }, btnRec, timer), status, audio,
+    h('div', { class: 'actions' }, btnSave),
+    h('div', { class: 'help' }, 'نصيحة: اقترب من الميكروفون في غرفة هادئة. يُحفظ التسجيل في هذا المتصفح، وتتحرّك شفاه الشخصية على صوتك تلقائياً.'),
+  ), { onClose: stopAll });
 }
 function renderLineBadges() {
   for (const line of scene().lines) {
