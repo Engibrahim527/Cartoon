@@ -8,6 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildSet } from './sets.js';
+import { Weather } from './weather.js';
 
 const GradeShader = {
   uniforms: {
@@ -72,6 +73,7 @@ export class Stage {
     this.setGroup = null;
     this.actors = new THREE.Group();
     this.scene.add(this.actors);
+    this.weather = new Weather(this);
     this.resize();
       }
 
@@ -98,6 +100,7 @@ export class Stage {
   }
 
   loadSet(id) {
+    this.weather.clear();
     this._fogColor = null;
     if (this.setGroup) {
       this.scene.remove(this.setGroup);
@@ -108,7 +111,7 @@ export class Stage {
     this.scene.add(info.group);
     this.setInfo = info;
     this.scene.environmentIntensity = info.env ?? 0.4;
-    this.renderer.toneMappingExposure = info.exposure ?? 1;
+    this.renderer.toneMappingExposure = this.baseExposure = info.exposure ?? 1;
     this.bloom.strength = info.bloom ?? 0.4;
     this.grade.uniforms.grade.value.set(...(info.grade || [1, 1, 1]));
     this._lights = [];
@@ -127,7 +130,7 @@ export class Stage {
       o.color.copy(c);
       if (sun && L.tint) o.color.lerp(TMP.setRGB(...L.tint), L.tintAmt);
     }
-    this.renderer.toneMappingExposure = (info.exposure ?? 1) * L.exposure;
+    this.renderer.toneMappingExposure = this.baseExposure = (info.exposure ?? 1) * L.exposure;
     this.bloom.strength = Math.max(0, (info.bloom ?? 0.4) + L.bloom);
     const g = info.grade || [1, 1, 1];
     this.grade.uniforms.grade.value.set(g[0] * L.grade[0], g[1] * L.grade[1], g[2] * L.grade[2]);
@@ -139,6 +142,8 @@ export class Stage {
 
   render(t, focusDist) {
     if (this.setInfo?.tick) this.setInfo.tick(t);
+    this.weather.update(t);
+    if (this.baseExposure) this.renderer.toneMappingExposure = this.baseExposure * (1 + this.weather.flash * 1.8);
     this.grade.uniforms.time.value = t % 100;
     this.grade.uniforms.bars.value = this.cinemaBars && this.camera.aspect > 1.3 ? 0.06 : 0;
     if (focusDist) {

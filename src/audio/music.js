@@ -294,6 +294,33 @@ function ambience(L, R, set, dur, seed) {
   }
 }
 
+// أصوات الطقس (مطر، رعد متزامن مع البرق المرئي، رياح)
+const whash = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
+function thunder(L, R, t, amp) {
+  const start = Math.floor(t * SR), n = Math.floor(3.2 * SR);
+  let y = 0, y2 = 0;
+  for (let i = 0; i < n && start + i < L.length; i++) {
+    y += ((Math.random() * 2 - 1) - y) * 0.012; y2 += (y - y2) * 0.05;
+    const tt = i / SR, env = Math.min(1, tt / 0.03) * Math.exp(-tt * 1.3) * (1 + 0.6 * Math.sin(tt * 9) * Math.exp(-tt * 2));
+    const s = (y * 0.6 + y2 * 2.2) * amp * env * 6;
+    L[start + i] += s; R[start + i] += s * 0.9;
+  }
+}
+function weatherAmb(L, R, w, dur) {
+  if (w === 'rain' || w === 'storm') {
+    const a = w === 'storm' ? 0.32 : 0.2;
+    addNoise(L, R, 0, dur, a, { lp: 0.35, lfo: 0.13, lfoDepth: 0.25, pan: -0.25 });
+    addNoise(L, R, 0, dur, a, { lp: 0.28, lfo: 0.09, lfoDepth: 0.25, pan: 0.25 });
+    addNoise(L, R, 0, dur, a * 0.6, { lp: 0.04, lfo: 0.07, lfoDepth: 0.4 });
+    if (w === 'storm') for (let k = 0; k * 6.5 < dur; k++) { const at = k * 6.5 + 1 + whash(k, 9) * 4 + 0.35 + whash(k, 10) * 0.6; if (at < dur) thunder(L, R, at, 0.5); }
+  } else if (w === 'sand') {
+    addNoise(L, R, 0, dur, 0.4, { lp: 0.06, lfo: 0.23, lfoDepth: 0.85, pan: -0.4 });
+    addNoise(L, R, 0, dur, 0.3, { lp: 0.15, lfo: 0.31, lfoDepth: 0.8, pan: 0.4 });
+  } else if (w === 'snow') {
+    addNoise(L, R, 0, dur, 0.12, { lp: 0.015, lfo: 0.06, lfoDepth: 0.7 });
+  }
+}
+
 // مؤثرات الحركات من الخط الزمني
 function effects(L, R, timeline) {
   for (const e of timeline) {
@@ -353,9 +380,10 @@ export function sceneSoundtrack(ctx, scene, timeline, duration) {
     out.music = cache.get(mk);
   }
   out.mood = mood;
-  const ak = `amb|${scene.set}|${seed}|${dur.toFixed(1)}`;
+  const w = scene.weather || 'none';
+  const ak = `amb|${scene.set}|${w}|${seed}|${dur.toFixed(1)}`;
   if (scene.ambience !== false) {
-    if (!cache.has(ak)) { const L = new Float32Array(n), R = new Float32Array(n); ambience(L, R, scene.set, dur, seed); cache.set(ak, toBuffer(ctx, L, R, 0.5)); }
+    if (!cache.has(ak)) { const L = new Float32Array(n), R = new Float32Array(n); ambience(L, R, scene.set, dur, seed); weatherAmb(L, R, w, dur); cache.set(ak, toBuffer(ctx, L, R, w === 'storm' || w === 'rain' || w === 'sand' ? 0.75 : 0.5)); }
     out.ambience = cache.get(ak);
   }
   if (scene.sfx !== false) {

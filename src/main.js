@@ -23,6 +23,7 @@ import { Recorder, download } from './export/recorder.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
 import { MOODS, sceneSoundtrack, duckCurve } from './audio/music.js';
 import { STORIES, storyProject } from './data/stories.js';
+import { WEATHERS } from './engine/weather.js';
 import { listMotions, ensureMotions, saveMotion, deleteMotion, renameMotion, isMotion, motionId, motionMeta, MOTION_PREFIX } from './anim/motion.js';
 import { AI_MODELS, AUDIENCES, GENRES, writeStory } from './ai/storyWriter.js';
 
@@ -260,7 +261,8 @@ function renderScenes() {
     h('div', { class: 'section-title' }, 'إعدادات المشهد الحالي'),
     h('label', { class: 'field' }, 'اسم المشهد', h('input', { value: sc.name, onchange: (e) => { sc.name = e.target.value; persist(); renderScenes(); } })),
     h('label', { class: 'field' }, 'الديكور', select(SETS, sc.set, (v) => { sc.set = v; persist(); ensureSceneLoaded(); renderScenes(); })),
-    h('label', { class: 'field' }, 'الإضاءة ووقت اليوم', select(LIGHTINGS, sc.lighting || 'default', (v) => { sc.lighting = v; persist(); stage.setLighting(v); })),
+    h('label', { class: 'field' }, 'الإضاءة ووقت اليوم', select(LIGHTINGS, sc.lighting || 'default', (v) => { sc.lighting = v; persist(); const w = stage.weather.mode; stage.weather.clear(); stage.setLighting(v); stage.weather.set(w); })),
+    h('label', { class: 'field' }, 'الطقس والأجواء', select(WEATHERS, sc.weather || 'none', (v) => { sc.weather = v; persist(); timelineDirty = true; stage.weather.set(v); })),
     h('div', { class: 'section-title' }, 'الموسيقى والصوت'),
     h('label', { class: 'field' }, 'الموسيقى التصويرية', select(MOODS, sc.music || 'auto', (v) => { sc.music = v; persist(); timelineDirty = true; })),
     h('label', { class: 'field' }, 'مستوى الموسيقى', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sc.musicVol ?? 0.55, onchange: (e) => { sc.musicVol = +e.target.value; persist(); } })),

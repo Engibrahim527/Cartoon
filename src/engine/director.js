@@ -34,6 +34,7 @@ export class Director {
     this.scene = scene;
     this.stage.loadSet(scene.set);
     this.stage.setLighting(scene.lighting || 'default');
+    this.stage.weather.set(scene.weather || 'none');
     for (const p of this.performers.values()) { this.stage.actors.remove(p.root); p.dispose?.(); }
     this.performers.clear();
     const n = cast.length;
