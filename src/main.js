@@ -21,6 +21,7 @@ import { portraitAsync } from './ui/portraits.js';
 import { importModelFile } from './ui/modelImport.js';
 import { openCharacterEditor } from './ui/characterEditor.js';
 import { Recorder, download, drawTransition } from './export/recorder.js';
+import { composePoster, POSTER_SIZES, POSTER_STYLES } from './export/poster.js';
 import { offlineSupported, encodeMovie, mixAudio } from './export/offline.js';
 import { prepareCards, drawIntro, drawCredits, INTRO_DUR, creditsDur } from './export/cards.js';
 import { MOODS, sceneSoundtrack, duckCurve, cardMusic } from './audio/music.js';
@@ -747,6 +748,7 @@ function openProjectMenu() {
       h('button', { class: 'btn', onclick: () => { close(); openFilms(); } }, '🎬 أفلامي'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 مكتبة القصص'),
       h('button', { class: 'btn', onclick: () => { close(); openStoryboard(); } }, '🎞 لوحة القصة (ستوري بورد)'),
+      h('button', { class: 'btn', onclick: () => { close(); openPoster(); } }, '🖼 صورة الغلاف'),
       h('button', { class: 'btn', onclick: () => { close(); runTour(); } }, '🧭 جولة تعريفية'),
       h('button', { class: 'btn', onclick: async () => { close(); if (!(await confirmDialog('فتح القصة التجريبية «كنز الجد»؟ فيلمك الحالي يبقى محفوظاً في «🎬 أفلامي».'))) return; project = sampleProject(); sceneIdx = 0; persist(); ensureSceneLoaded(true); renderAll(); } }, '📖 القصة التجريبية'),
       fileIn)));
@@ -787,6 +789,50 @@ function openFilms() {
       h('button', { class: 'btn', onclick: () => { close(); openStoryLibrary(); } }, '📚 ابدأ من قصة جاهزة'),
       h('button', { class: 'btn ai', onclick: () => { close(); openStoryWriter(); } }, '✨ اكتب بالذكاء الاصطناعي')),
     h('div', { class: 'film-grid' }, films.map(card))), { wide: true });
+}
+
+// ---------------- صورة الغلاف ----------------
+// تصيير لقطة المسرح الحالية بدقة عالية وبالأبعاد المطلوبة (بلا أشرطة سينمائية)
+function renderStill(W, H) {
+  const bars = stage.cinemaBars; stage.cinemaBars = false;
+  try {
+    stage.resize(W, H); director.forceCut = true;
+    for (let k = 0; k < 3; k++) director.update(0, 1 / 30);
+    stage.render(director.time + (director.idle || 0), stage.quality === 'high' ? director.camState.focus : 0);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    c.getContext('2d').drawImage(stage.canvas, 0, 0, W, H);
+    return c;
+  } finally { stage.cinemaBars = bars; fitCanvasCss(); }
+}
+function openPoster() {
+  pause();
+  const o = { size: settings.posterSize || 'youtube', style: settings.posterStyle || 'bold', title: project.title || '', logline: project.logline || '', studio: project.studio || 'استوديو حكايا' };
+  const canvas = h('canvas', { class: 'poster-preview' });
+  let shot = null, shotSize = null;
+  const draw = () => {
+    const S = POSTER_SIZES.find((x) => x.id === o.size);
+    if (shotSize !== o.size) { shot = renderStill(S.w, S.h); shotSize = o.size; }
+    canvas.width = S.w; canvas.height = S.h;
+    composePoster(canvas.getContext('2d'), S.w, S.h, shot, o);
+  };
+  const field = (lbl, el) => h('label', { class: 'field' }, lbl, el);
+  const input = (k, ph) => h('input', { value: o[k], placeholder: ph, oninput: (e) => { o[k] = e.target.value; draw(); } });
+  const close = openModal(h('div', { class: 'poster-modal' },
+    h('h2', {}, '🖼 صورة الغلاف'),
+    h('div', { class: 'help' }, 'تُؤخذ الصورة من لقطة المسرح الحالية: أوقف الفيلم عند لحظة معبّرة، أو اختر «🖐 كاميرا حرة» وضع الكاميرا كما تحب، ثم افتح هذه النافذة.'),
+    h('div', { class: 'poster-layout' },
+      h('div', { class: 'poster-form' },
+        field('المقاس', select(POSTER_SIZES, o.size, (v) => { o.size = v; settings.posterSize = v; saveJSON('hakaya.settings', settings); draw(); })),
+        field('الأسلوب', select(POSTER_STYLES, o.style, (v) => { o.style = v; settings.posterStyle = v; saveJSON('hakaya.settings', settings); draw(); })),
+        field('العنوان', input('title', 'عنوان الفيلم')),
+        field('سطر تعريفي (للأسلوب السينمائي)', input('logline', 'جملة تشوّق المشاهد')),
+        field('اسم الاستوديو', input('studio', 'استوديو حكايا')),
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn primary', onclick: () => canvas.toBlob((b) => download(b, `${o.title || 'hakaya'}-${o.size}.png`), 'image/png') }, '⬇ تنزيل PNG'),
+          h('button', { class: 'btn', onclick: () => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const r = Math.max(320 / canvas.width, 180 / canvas.height); c.getContext('2d').drawImage(canvas, (320 - canvas.width * r) / 2, (180 - canvas.height * r) / 2, canvas.width * r, canvas.height * r); persist(); setFilmThumb(project.fid, c.toDataURL('image/jpeg', 0.7)); toast('صارت صورة الفيلم في «أفلامي»'); } }, '🎬 اجعلها صورة الفيلم'))),
+      canvas)), { wide: true });
+  draw();
+  return close;
 }
 
 // ---------------- لوحة القصة (Storyboard) ----------------
