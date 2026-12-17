@@ -42,5 +42,7 @@ export async function decodeFilm(str) {
   return data;
 }
 
-export const filmLink = (code) => `${location.origin}${location.pathname}#film=${code}`;
+// داخل تطبيق أندرويد يُشار إلى نسخة الويب العامة ليفتحها أي أحد (ويفتحها التطبيق نفسه إن كان مثبّتاً)
+export const PUBLIC_URL = 'https://engibrahim527.github.io/Cartoon/';
+export const filmLink = (code) => `${window.HakayaNative ? PUBLIC_URL : location.origin + location.pathname}#film=${code}`;
 export const sharedCode = () => (location.hash.startsWith('#film=') ? location.hash.slice(6) : null);

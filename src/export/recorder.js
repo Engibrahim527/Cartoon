@@ -1,3 +1,4 @@
+import { isApp, nativeSave } from '../native.js';
 // تسجيل الفيلم: نركّب الصورة (مع الترجمة وعنوان المشهد) على لوحة ثنائية الأبعاد ونسجّلها مع الصوت.
 import { recordStream } from '../audio/voice.js';
 
@@ -75,6 +76,7 @@ function wrap(ctx, text, max) {
 }
 
 export function download(blob, name) {
+  if (isApp) return nativeSave(blob, name);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

@@ -1,6 +1,7 @@
 // الأصوات: صوت المتصفح (مجاني)، ElevenLabs (احترافي بمفتاح المستخدم)، أو ملف صوتي مرفوع لكل سطر.
 import { idbGet, idbSet } from '../data/storage.js';
 import { estimateDuration, buildVisemeTrack } from './lipsync.js';
+import { nativeTtsReady, nativeTTS, nativeVoiceCount } from '../native.js';
 
 let ctx = null;
 let recordDest = null;
@@ -76,6 +77,16 @@ export async function prepareLine(line, character, settings, { generate = false 
     bytes = await idbGet(key);
     if (!bytes && generate) { bytes = await elevenTTS(line.text, voice.eleven, line.emotion, settings); await idbSet(key, bytes); }
     if (bytes) mode = 'eleven';
+  }
+  if (!bytes && settings.browserVoice !== false && (line.text || '').trim() && nativeTtsReady()) {
+    // داخل تطبيق أندرويد: صوت الجهاز يُولَّد ملفاً حقيقياً (يُسمع في الفيديو المصدَّر وتطابقه الشفاه بدقة)
+    const emoPitch = { happy: 1.08, laugh: 1.12, sad: 0.9, angry: 0.95, surprised: 1.15, scared: 1.1 }[line.emotion] || 1;
+    const emoRate = { sad: 0.88, angry: 1.08, scared: 1.12, thinking: 0.9 }[line.emotion] || 1;
+    const o = { pitch: Math.min(2, (voice.pitch || 1) * emoPitch), rate: (voice.rate || 1) * emoRate, voice: Math.abs(parseInt(hash(character.name || character.id || ''), 36)) % Math.max(1, nativeVoiceCount()) };
+    const key = 'ntts:' + hash([line.text, o.pitch, o.rate, o.voice].join('|'));
+    bytes = await idbGet(key);
+    if (!bytes) { try { bytes = await nativeTTS(line.text, o); await idbSet(key, bytes); } catch (e) { console.warn(e); bytes = null; } }
+    if (bytes) mode = 'native';
   }
   if (bytes) {
     const buffer = await audioCtx().decodeAudioData(bytes.slice(0));

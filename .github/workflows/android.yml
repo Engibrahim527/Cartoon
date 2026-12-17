@@ -1,0 +1,53 @@
+# بناء تطبيق أندرويد (Kotlin) تلقائياً ونشره رابطَ تنزيل مباشر في صفحة الإصدارات
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        working-directory: android
+        env:
+          HAKAYA_VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_B64: ${{ secrets.HAKAYA_KEYSTORE_B64 }}
+          HAKAYA_KEYSTORE_PASSWORD: ${{ secrets.HAKAYA_KEYSTORE_PASSWORD }}
+        run: |
+          # مفتاح توقيع ثابت من أسرار المستودع (إن وُجد) ليُحدَّث التطبيق فوق نسخته السابقة
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hakaya.jks"; export HAKAYA_KEYSTORE="$RUNNER_TEMP/hakaya.jks"; fi
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../HakayaStudio.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HakayaStudio-apk
+          path: HakayaStudio.apk
+      - name: Publish download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="استوديو حكايا لأندرويد — الإصدار 1.${{ github.run_number }}
+          ثبّته على جوالك: افتح الملف HakayaStudio.apk ← اسمح بالتثبيت من هذا المصدر ← تثبيت.
+          التحديث يُثبَّت فوق النسخة السابقة وتبقى أفلامك محفوظة."
+          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-latest HakayaStudio.apk --title "📱 استوديو حكايا — تطبيق أندرويد (1.${{ github.run_number }})" --notes "$NOTES" --latest
